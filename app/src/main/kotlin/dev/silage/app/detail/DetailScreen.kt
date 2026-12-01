@@ -59,6 +59,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.silage.app.browse.Pill
+import dev.silage.app.browse.displayLabel
 import dev.silage.app.browse.toCard
 import dev.silage.app.home.ErrorState
 import dev.silage.app.ui.ArrowRow
@@ -75,9 +76,14 @@ import org.siloserver.silo.model.catalog.Season
 import org.siloserver.silo.model.catalog.initialSeasonDisplayPlan
 import org.siloserver.silo.model.catalog.trailerRailEntries
 import org.siloserver.silo.network.ApiResult
+import org.siloserver.silo.network.apiv2.CatalogItemCollection
+import org.siloserver.silo.catalog.filter.CatalogFacet
 import org.siloserver.silo.repository.CatalogRepository
 import org.siloserver.silo.model.download.effectiveDefault
 import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.outlined.CollectionsBookmark
+import androidx.compose.material.icons.outlined.LiveTv
+import androidx.compose.material.icons.outlined.Movie
 
 /** What a movie's download is called with no server. */
 private fun movieSpec(contentId: String, file: Int, title: String, year: Int?) =
@@ -85,7 +91,7 @@ private fun movieSpec(contentId: String, file: Int, title: String, year: Int?) =
 
 /** What an episode's download is called with no server. */
 private fun episodeSpec(seriesId: String, seriesTitle: String, e: EpisodeListItem, file: Int) = dev.silage.app.downloads.DownloadSpec(
-    e.contentId, file, e.title ?: "Episode ${e.episodeNumber}", "$seriesTitle · S${e.seasonNumber} E${e.episodeNumber}",
+    e.contentId, file, e.title ?: e.displayLabel(), "$seriesTitle · ${e.displayLabel()}",
     seriesTitle = seriesTitle, seriesContentId = seriesId, seasonNumber = e.seasonNumber, episodeNumber = e.episodeNumber,
 )
 
@@ -93,7 +99,7 @@ private fun episodeSpec(seriesId: String, seriesTitle: String, e: EpisodeListIte
 private fun downloadLabel(saved: dev.silage.app.downloads.LocalDownload?, next: EpisodeListItem?): String = when {
     saved?.finished == true -> "Downloaded"
     saved != null -> if (saved.total > 0) "Downloading ${(saved.bytes * 100 / saved.total)}%" else "Downloading…"
-    next != null -> "Download S${next.seasonNumber} E${next.episodeNumber}"
+    next != null -> "Download ${next.displayLabel()}"
     else -> "Download"
 }
 
@@ -108,7 +114,10 @@ fun DetailScreen(koin: Koin, contentId: String, onPlay: (String, Boolean, Int?) 
     onOpen: (contentId: String) -> Unit = {},
     /** A show's season to open on, and an episode of it to scroll to and mark ("Go to show"). */
     initialSeason: Int? = null,
-    focusEpisode: String? = null) {
+    focusEpisode: String? = null,
+    libraryId: Int? = null,
+    onCollection: (CatalogItemCollection) -> Unit = {},
+    onStudioNetwork: (String, CatalogFacet) -> Unit = { _, _ -> }) {
     val catalog = remember { koin.get<CatalogRepository>() }
     val watchPartyOffered = dev.silage.app.watchparty.rememberWatchPartyOffered(koin)
     var item by remember(contentId) { mutableStateOf<ItemDetail?>(null) }
@@ -152,9 +161,12 @@ fun DetailScreen(koin: Koin, contentId: String, onPlay: (String, Boolean, Int?) 
     when {
         error != null && d == null -> ErrorState(error!!) { attempt++ }
         d == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Silage.Text) }
-        else -> DetailContent(koin, d.toDetailModel(profileUi.spoilers, profileUi.showAdvisoryAge), d, seasons, season, episodes, onSeason = { season = it; episodes = emptyList() }, onPlay = onPlay, contentId = contentId,
+        else -> DetailContent(koin, d.toDetailModel(profileUi.spoilers, profileUi.showAdvisoryAge), d, seasons, season,
+            episodes.map { if (it.episodeLabels == null && d.episodeLabels != null) it.copy(episodeLabels = d.episodeLabels) else it },
+            onSeason = { season = it; episodes = emptyList() }, onPlay = onPlay, contentId = contentId,
             onPerson = onPerson, onEpisodesChanged = { episodesVersion++ }, onShuffle = onShuffle, onTrailer = onTrailer, onOpen = onOpen, focusEpisode = focusEpisode,
-            watchPartyOffered = watchPartyOffered, onWatchTogether = onWatchTogether)
+            watchPartyOffered = watchPartyOffered, onWatchTogether = onWatchTogether, libraryId = libraryId,
+            onCollection = onCollection, onStudioNetwork = onStudioNetwork)
     }
 }
 
@@ -175,6 +187,9 @@ private fun DetailContent(
     onTrailer: (dev.silage.app.nav.Trailer) -> Unit,
     onOpen: (contentId: String) -> Unit,
     focusEpisode: String?,
+    libraryId: Int?,
+    onCollection: (CatalogItemCollection) -> Unit,
+    onStudioNetwork: (String, CatalogFacet) -> Unit,
     watchPartyOffered: Boolean = false,
     onWatchTogether: (org.siloserver.silo.viewmodel.WatchPartyItem) -> Unit = {},
 ) {
@@ -197,10 +212,16 @@ private fun DetailContent(
     }
     // Titles like this one, as Silo's web client shows them: loaded after the page itself.
     // A movie in a box set (a franchise) gets a row of the set's films, in release order.
-    var boxSet by remember(contentId) { mutableStateOf<org.siloserver.silo.model.catalog.CatalogBoxSetDetail?>(null) }
-    LaunchedEffect(contentId) {
+    var boxSet by remember(contentId, libraryId) { mutableStateOf<org.siloserver.silo.model.catalog.CatalogBoxSetDetail?>(null) }
+    LaunchedEffect(contentId, libraryId) {
         val personal = koin.get<org.siloserver.silo.repository.PersonalDataRepository>()
-        (org.siloserver.silo.viewmodel.loadMovieBoxSet(koin.get<CatalogRepository>(), personal, item, null) as? ApiResult.Success)?.let { boxSet = it.data }
+        (org.siloserver.silo.viewmodel.loadMovieBoxSet(koin.get<CatalogRepository>(), personal, item, libraryId) as? ApiResult.Success)?.let { boxSet = it.data }
+    }
+    var collections by remember(contentId, libraryId) { mutableStateOf(emptyList<CatalogItemCollection>()) }
+    LaunchedEffect(contentId, libraryId, item.type) {
+        if (item.type in setOf("movie", "series", "show")) {
+            (koin.get<CatalogRepository>().getItemCollections(contentId, libraryId) as? ApiResult.Success)?.let { collections = it.data }
+        }
     }
     var similar by remember(contentId) { mutableStateOf(emptyList<dev.silage.app.browse.CardModel>()) }
     LaunchedEffect(contentId) {
@@ -215,12 +236,20 @@ private fun DetailContent(
     var settingUpTrailer by remember { mutableStateOf<dev.silage.app.nav.Trailer?>(null) }
     // Only a series shuffles from its page (movies have nothing to pick between).
     val shuffle = if (m.isSeries) dev.silage.app.playback.rememberShuffleStart(koin, org.siloserver.silo.model.shuffle.ShuffleScopeKind.SERIES, contentId, onShuffle) else null
-    val actions = remember { ItemActions(koin.get(), koin.get(), koin.get()) }
+    val actions = remember { ItemActions(koin.get(), koin.get(), koin.get(), removeWatchedMovies = { koin.get<dev.silage.app.ui.UiPrefs>().removeWatchedMovies }) }
     val scope = rememberCoroutineScope()
     val watchlist = remember(contentId) { OptimisticToggle(null) { actions.setWatchlist(contentId, it) } }
     val favorite = remember(contentId) { OptimisticToggle(null) { actions.setFavorite(contentId, it) } }
-    // Series are marked watched episode by episode; movies and episodes as a whole.
-    val watched = remember(contentId) { OptimisticToggle(if (m.isSeries) null else item.userData?.played == true) { actions.setWatched(contentId, it) } }
+    // Series are marked watched episode by episode; movies and episodes as a whole. A movie marked
+    // watched leaves the watchlist when Settings says so, and its bookmark button follows.
+    val watched = remember(contentId) {
+        OptimisticToggle(if (m.isSeries) null else item.userData?.played == true) { on ->
+            if (!on) actions.setWatched(contentId, false)
+            else actions.setWatched(contentId, true).also { ok ->
+                if (ok) scope.launch { if (actions.tidyWatchlist(contentId, item.type)) watchlist.load(false) }
+            }
+        }
+    }
     var rating by remember(contentId) { mutableStateOf(item.userRating) }
     var ratingFailed by remember(contentId) { mutableStateOf(false) }
     LaunchedEffect(contentId) {
@@ -272,7 +301,7 @@ private fun DetailContent(
                         if (m.isSeries) {
                             if (next != null) {
                                 val resume = next.userData.resumePosition() != null
-                                ActionButton(Icons.Filled.PlayArrow, "${if (resume) "Resume" else "Play"} S${next.seasonNumber} E${next.episodeNumber}", Modifier.focusRequester(playFocus)) { onPlay(next.contentId, false, selected?.fileId) }
+                                ActionButton(Icons.Filled.PlayArrow, "${if (resume) "Resume" else "Play"} ${next.displayLabel()}", Modifier.focusRequester(playFocus)) { onPlay(next.contentId, false, selected?.fileId) }
                             }
                         } else {
                             ActionButton(Icons.Filled.PlayArrow, m.playLabel, Modifier.focusRequester(playFocus)) { onPlay(contentId, false, selected?.fileId) }
@@ -384,6 +413,30 @@ private fun DetailContent(
                     }
                 }
             }
+            // Collections, studios and networks share one compact row of chips: the collections'
+            // own posters are mostly generic list art, which made a full poster row look busy.
+            val links = alsoInLinks(collections, item.studios, item.networks)
+            if (links.isNotEmpty()) item(key = "also-in") {
+                Column(Modifier.padding(top = 48.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Text("Also in", color = Silage.Text2, fontSize = 22.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 64.dp))
+                    // Wrapped rather than a scrolling row: collections arrive after the studios, and a
+                    // scrolling row kept its place on the studio chip, pushing the new chips off its left edge.
+                    FlowRow(Modifier.padding(horizontal = 64.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        links.forEach { link ->
+                            key(link.key) {
+                                LinkChip(link.kind.icon(), link.label, link.detail) {
+                                    when (val target = link.target) {
+                                        is AlsoInTarget.Collection -> onCollection(target.collection)
+                                        is AlsoInTarget.Facet -> onStudioNetwork(link.label, target.facet)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             val trailers = trailerRailEntries(item)
             if (trailers.isNotEmpty()) {
                 item {
@@ -467,6 +520,56 @@ private fun ToggleChip(icon: ImageVector, label: String, on: Boolean, onClick: (
     }
 }
 
+internal enum class AlsoInKind { Collection, Studio, Network }
+
+internal sealed interface AlsoInTarget {
+    data class Collection(val collection: CatalogItemCollection) : AlsoInTarget
+    data class Facet(val facet: CatalogFacet) : AlsoInTarget
+}
+
+internal data class AlsoInLink(val key: String, val kind: AlsoInKind, val label: String, val detail: String?, val target: AlsoInTarget)
+
+/** The "Also in" chips: the title's collections first, then its studios and networks, without repeats. */
+internal fun alsoInLinks(collections: List<CatalogItemCollection>, studios: List<String>, networks: List<String>): List<AlsoInLink> {
+    fun names(list: List<String>) = list.map(String::trim).filter(String::isNotEmpty).distinct()
+    val fromCollections = collections.distinctBy { "${it.source}:${it.id}" }.map {
+        AlsoInLink("collection:${it.source}:${it.id}", AlsoInKind.Collection, it.title,
+            it.itemCount?.let { n -> if (n == 1) "1 title" else "$n titles" }, AlsoInTarget.Collection(it))
+    }
+    val fromStudios = names(studios).map { AlsoInLink("studio:$it", AlsoInKind.Studio, it, "Studio", AlsoInTarget.Facet(CatalogFacet.Studio)) }
+    val fromNetworks = names(networks).map { AlsoInLink("network:$it", AlsoInKind.Network, it, "Network", AlsoInTarget.Facet(CatalogFacet.Network)) }
+    return fromCollections + fromStudios + fromNetworks
+}
+
+private fun AlsoInKind.icon(): ImageVector = when (this) {
+    AlsoInKind.Collection -> Icons.Outlined.CollectionsBookmark
+    AlsoInKind.Studio -> Icons.Outlined.Movie
+    AlsoInKind.Network -> Icons.Outlined.LiveTv
+}
+
+/** A compact link: icon, name and a muted detail. Inverts to white on hover or focus, like [Pill]. */
+@Composable
+private fun LinkChip(icon: ImageVector, label: String, detail: String?, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val active = interaction.isActive()
+    Row(
+        Modifier.height(48.dp).clip(RoundedCornerShape(24.dp))
+            .background(if (active) Color.White else Color.White.copy(alpha = 0.08f))
+            .semantics { contentDescription = listOfNotNull(label, detail).joinToString(", ") }
+            .hoverable(interaction).pointerHoverIcon(PointerIcon.Hand).clickable(interaction, indication = null, onClick = onClick)
+            .padding(start = 16.dp, end = 20.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, tint = if (active) Color.Black else Silage.Text2, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(10.dp))
+        Text(label, color = if (active) Color.Black else Silage.Text, fontSize = 17.sp, maxLines = 1, softWrap = false)
+        detail?.let {
+            Text("  ·  $it", color = if (active) Color.Black.copy(alpha = 0.6f) else Silage.Text2.copy(alpha = 0.7f),
+                fontSize = 15.sp, maxLines = 1, softWrap = false)
+        }
+    }
+}
+
 @Composable
 private fun EpisodeRowView(e: EpisodeRow, highlighted: Boolean = false, onToggleWatched: suspend (Boolean) -> Boolean,
     /** Plays it from the beginning (shown once it has progress). */
@@ -502,7 +605,8 @@ private fun EpisodeRowView(e: EpisodeRow, highlighted: Boolean = false, onToggle
             }
         }
         Column(Modifier.padding(start = 28.dp).weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("${e.number}. ${e.title}", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(e.airDateLabel?.let { if (e.title == it) it else "$it · ${e.title}" } ?: "${e.number}. ${e.title}",
+                color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             e.runtime?.let { Text(it, color = Silage.Text3, fontSize = 16.sp) }
             e.overview?.let { Text(it, color = Silage.Text2, fontSize = 17.sp, lineHeight = 25.sp, maxLines = 3, overflow = TextOverflow.Ellipsis) }
         }

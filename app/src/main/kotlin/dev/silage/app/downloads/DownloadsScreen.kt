@@ -143,7 +143,33 @@ fun OfflinePlayingScreen(koin: Koin, id: String, onDone: () -> Unit) {
         val shown = withTimeoutOrNull(3_000) { surface.await() }
         val c = row.sidecar
         val languages = dev.silage.app.playback.showLanguages(koin, c.seriesContentId)
-        var lastPosition: Double? = null
+        val progressLock = Any()
+        var watched = false
+        var creditsStart = c.creditsStartSeconds
+        var furthestPosition = 0.0
+        var knownDuration = c.durationSeconds
+        fun updatePosition(position: Double, duration: Double?, eof: Boolean = false, saveResume: Boolean = true) {
+            if (!position.isFinite() || position < 0) return
+            synchronized(progressLock) {
+                if (watched) return
+                furthestPosition = maxOf(furthestPosition, position)
+                knownDuration = duration?.takeIf { it.isFinite() && it > 0 } ?: knownDuration
+                if (eof || creditsStart?.let { furthestPosition >= it } == true) {
+                    watched = true
+                    downloads.finishedAt(id, position, knownDuration)
+                    downloads.syncPositionsSoon()
+                } else if (saveResume) {
+                    downloads.savePosition(id, position, knownDuration)
+                }
+            }
+        }
+        val timingRefresh = if (!c.offlineTimingLoaded) launch(Dispatchers.IO) {
+            val timing = downloads.refreshOfflineTiming(row) ?: return@launch
+            synchronized(progressLock) {
+                creditsStart = timing.finalCreditsStart()
+                updatePosition(furthestPosition, timing.durationSeconds, saveResume = false)
+            }
+        } else null
         val session = PlaybackSession(
             launch = {
                 LaunchResult.Ready(
@@ -155,20 +181,28 @@ fun OfflinePlayingScreen(koin: Koin, id: String, onDone: () -> Unit) {
                     subtitles = offlineSubtitles(c.offlineTracks?.subtitles.orEmpty(), languages),
                     subtitlesOff = languages.subtitleMode == SubtitleModes.Off,
                     fileId = c.record.mediaFileId,
+                    sourceDurationSeconds = c.durationSeconds,
                     versionLabel = "Downloaded",
                 )
             },
             openPlayer = { ready -> openMpv(koin, shown, ready, false, fullscreen, video) { _, _, _ -> } },
-            progress = { _, position, _ -> lastPosition = position; downloads.savePosition(id, position) },
+            progress = { _, position, _ -> updatePosition(position, null) },
             stopSession = { },
+            finishSession = { _, final ->
+                final?.let { updatePosition(it.position, it.duration, eof = it.completed) }
+                downloads.syncPositionsSoon()
+            },
+            observeState = { state ->
+                if (state.loaded) updatePosition(state.positionSeconds, state.durationSeconds.takeIf { it > 0 } ?: c.durationSeconds,
+                    saveResume = false)
+            },
         )
         val outcome = withContext(Dispatchers.IO) { session.play(c.record.contentId) }
+        timingRefresh?.cancel()
         when (outcome) {
             is PlayOutcome.Failed -> { fullscreen?.leave(); error = "Couldn't play this download. ${outcome.message}" }
-            PlayOutcome.Completed -> { downloads.finishedAt(id, lastPosition); fullscreen?.leave(); onDone() }
             else -> { fullscreen?.leave(); onDone() }
         }
-        downloads.syncPositionsSoon()
     }
     error?.let { PlaybackFailure(it, onDone) }
 }

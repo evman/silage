@@ -62,12 +62,29 @@ data class CatalogSearchCapabilitiesV2(
     val revision: String,
     val state: String,
     val provider: String,
+    @SerialName("item_collections") val itemCollections: Boolean = false,
     /** People search accepts `media_scope` and filters credits by viewer access. */
     @SerialName("people_media_scope") val peopleMediaScope: Boolean = false,
     @SerialName("result_window_limit") val resultWindowLimit: Int? = null,
     @SerialName("session_ttl_seconds") val sessionTTLSeconds: Int? = null,
     @SerialName("max_sessions_per_account") val maxSessionsPerAccount: Int? = null,
 )
+
+@Serializable
+data class CatalogItemCollection(
+    val id: String,
+    val source: String,
+    val title: String,
+    @SerialName("library_id") private val wireLibraryId: kotlinx.serialization.json.JsonPrimitive? = null,
+    @SerialName("item_count") val itemCount: Int? = null,
+    @SerialName("poster_url") val posterUrl: String? = null,
+    @SerialName("poster_thumbhash") val posterThumbhash: String? = null,
+) {
+    val libraryId: Int? get() = wireLibraryId?.content?.toIntOrNull()?.takeIf { source == "library" && it > 0 }
+}
+
+@Serializable
+internal data class CatalogItemCollectionsV2(val items: List<CatalogItemCollection>)
 
 @Serializable
 internal data class CatalogPageWireV2(

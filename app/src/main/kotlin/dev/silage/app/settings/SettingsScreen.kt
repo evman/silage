@@ -242,6 +242,13 @@ private fun VideoSection(koin: Koin) {
         }
         Spacer(Modifier.height(40.dp))
         if (System.getProperty("os.name").startsWith("Linux")) {
+            val hardwareDecoding = remember(version) { prefs.linuxHardwareDecoding }
+            Heading("Hardware video decoding", "If video has green or distorted colors, choose Off and reopen the video. Software decoding uses more CPU.")
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Pill("On", selected = hardwareDecoding) { prefs.linuxHardwareDecoding = true }
+                Pill("Off", selected = !hardwareDecoding) { prefs.linuxHardwareDecoding = false }
+            }
+            Spacer(Modifier.height(40.dp))
             Heading("Dolby Vision hardware report", "Help bring Dolby Vision to your GPU and monitor: opens a GitHub issue with their model and capability details (never serial numbers) for you to review and send.")
             Pill("Send hardware report", selected = false) {
                 scope.launch(Dispatchers.IO) {
@@ -348,6 +355,13 @@ private fun PlaybackSection(koin: Koin) {
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Pill("Automatically", selected = autoplay) { prefs.autoplayNext = true }
             Pill("Ask me", selected = !autoplay) { prefs.autoplayNext = false }
+        }
+        Spacer(Modifier.height(40.dp))
+        val removeWatched = remember(version) { prefs.removeWatchedMovies }
+        Heading("Watched movies", "Take a movie off your watchlist once you've watched it or marked it watched. Shows stay on it for their next episodes.")
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Pill("Remove from watchlist", selected = removeWatched) { prefs.removeWatchedMovies = true }
+            Pill("Keep on watchlist", selected = !removeWatched) { prefs.removeWatchedMovies = false }
         }
         Spacer(Modifier.height(40.dp))
         Heading("Intros", "Skip intros by themselves when the server knows where they are.")

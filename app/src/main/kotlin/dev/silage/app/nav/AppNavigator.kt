@@ -28,12 +28,13 @@ sealed interface Route {
     data object Settings : Route
     data class Library(val id: Int, val name: String) : Route
     /** [personal]: one of the profile's own collections (sidebar), rather than a library's. */
-    data class Collection(val id: String, val name: String, val personal: Boolean = false) : Route
+    data class Collection(val id: String, val name: String, val personal: Boolean = false, val libraryId: Int? = null) : Route
+    data class StudioNetwork(val name: String, val facet: org.siloserver.silo.catalog.filter.CatalogFacet) : Route
     /** A Home or library row's full page ("Explore all"). */
     data class Section(val id: String, val title: String, val libraryId: Int? = null) : Route
     data class Person(val id: Long, val name: String) : Route
     /** [season] and [episode]: open a show's page on that season, at that episode (from "Go to show"). */
-    data class Detail(val contentId: String, val season: Int? = null, val episode: String? = null) : Route
+    data class Detail(val contentId: String, val season: Int? = null, val episode: String? = null, val libraryId: Int? = null) : Route
     data class RequestDetail(val mediaType: String, val tmdbId: Int) : Route
     /** A Discover row's See all page on Requests. */
     data class RequestRow(val key: String, val title: String) : Route

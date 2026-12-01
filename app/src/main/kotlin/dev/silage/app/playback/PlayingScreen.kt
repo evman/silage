@@ -85,21 +85,24 @@ internal fun openMpv(koin: Koin, surface: Surface?, ready: LaunchResult.Ready, p
     keepSubtitle: dev.silage.app.playback.hud.CarriedSubtitle? = null,
     onCopy: ((copy: org.siloserver.silo.model.catalog.FileVersion, position: Double, paused: Boolean, subtitle: dev.silage.app.playback.hud.CarriedSubtitle?) -> Unit)? = null,
     onAudio: (Int, Double, Boolean) -> Unit): OpenedPlayer {
-    val hdrMode = System.getenv("SILAGE_HDR") ?: koin.get<dev.silage.app.ui.UiPrefs>().hdrMode.takeIf { it != "auto" }
+    val prefs = koin.get<dev.silage.app.ui.UiPrefs>()
+    val hdrMode = System.getenv("SILAGE_HDR") ?: prefs.hdrMode.takeIf { it != "auto" }
     // In a normal window (issue #7), HDR video opens in a normal window too.
     val output = VideoOutput.choose(surface?.wid, surface?.canvas?.let(::outputUnder), hdrMode, fullscreen = fullscreen?.active ?: true).let { o ->
         if (o is VideoOutput.OwnWindow && !o.fullscreen && fullscreen != null)
             o.copy(maximized = fullscreen.windowMaximized, size = fullscreen.windowSize) else o
     }
     // The volume and mute the last video was left at (keyboard shortcuts set them).
-    val (savedVolume, savedMute) = koin.get<dev.silage.app.ui.UiPrefs>().playerVolume
+    val (savedVolume, savedMute) = prefs.playerVolume
     val remembered = buildMap {
         savedVolume?.let { put("volume", it.toString()) }
         if (savedMute) put("mute", "yes")
     }
-    val exclusiveAudio = System.getProperty("os.name").startsWith("Windows") && koin.get<dev.silage.app.ui.UiPrefs>().exclusiveAudio
-    val mpv = MpvPlayer(remembered + playbackMpvOptions(output, paused, muted = System.getenv("SILAGE_DEV_MUTE") == "1", exclusiveAudio = exclusiveAudio) +
-        koin.get<dev.silage.app.ui.UiPrefs>().subtitleStyle.mpvOptions() + extraOptions)
+    val os = System.getProperty("os.name")
+    val exclusiveAudio = os.startsWith("Windows") && prefs.exclusiveAudio
+    val softwareDecoding = os.startsWith("Linux") && !prefs.linuxHardwareDecoding
+    val mpv = MpvPlayer(remembered + playbackMpvOptions(output, paused, muted = System.getenv("SILAGE_DEV_MUTE") == "1",
+        exclusiveAudio = exclusiveAudio, softwareDecoding = softwareDecoding) + prefs.subtitleStyle.mpvOptions() + extraOptions)
     // HDR video in its own window while Silage is in a normal one: one window, not two.
     val steppedAside = if (output is VideoOutput.OwnWindow && !output.fullscreen && !System.getProperty("os.name").startsWith("Windows"))
         fullscreen?.stepAside() else null
@@ -107,16 +110,15 @@ internal fun openMpv(koin: Koin, surface: Surface?, ready: LaunchResult.Ready, p
     koin.get<dev.silage.app.ui.UiPrefs>().audioDevice?.let { device ->
         if (AudioDevices.parse(mpv.getProperty("audio-device-list")).any { it.name == device }) mpv.setProperty("audio-device", device)
     }
-    val compositorDv = dvPath(koin.get<dev.silage.app.ui.UiPrefs>().experimentalDolbyVision, compositor = kwinDvLease) == DvPath.Compositor
+    val compositorDv = dvPath(prefs.experimentalDolbyVision, compositor = kwinDvLease) == DvPath.Compositor
     val helperRequested = dvAuthorization != null
     val helper = AtomicReference<ExperimentalDvHelper?>()
     val compositorSession = AtomicReference<ExperimentalDvSession?>()
-    // D in the player: Dolby Vision off (HDR10 base layer) to compare.
+    // D in the player compares Dolby Vision with a compatible base layer.
     val dvComparedOff = java.util.concurrent.atomic.AtomicBoolean(false)
     // A restart for a converted stream's audio would drop this viewer out of the room's timing.
     val sourceSwitch = !ready.direct && ready.sourceAudio.isNotEmpty() && partyRevision == null
     val partyPlayback = partyRevision?.let { dev.silage.app.watchparty.PartyPlayback(koin.get(), mpv, ready, it) }
-    val prefs = koin.get<dev.silage.app.ui.UiPrefs>()
     fun restartAt(quality: String, restart: (String, Double, Boolean) -> Unit) {
         restart(quality, ready.sourcePositionSeconds(mpv.state.value.positionSeconds), mpv.state.value.paused)
         mpv.command("stop")
@@ -156,7 +158,7 @@ internal fun openMpv(koin: Koin, surface: Surface?, ready: LaunchResult.Ready, p
         showMemory = if (partyRevision == null) showMemory(koin, ready.meta.seriesId) else null,
         infoRows = listOfNotNull(ready.versionLabel?.let { "Version" to it }),
         liveInfoRows = {
-            if (dvComparedOff.get()) listOf("Dolby Vision" to "Off for comparison (D turns it back on) · HDR10")
+            if (dvComparedOff.get()) listOf("Dolby Vision" to "Off for comparison (D turns it back on)")
             else if (helperRequested) listOf("DV helper" to (helper.get()?.description() ?: "Requires native HDR on a known monitor"))
             else if (compositorDv) listOf("Dolby Vision" to (compositorSession.get()?.description() ?: "Requires fullscreen native HDR"))
             else emptyList()
@@ -166,9 +168,11 @@ internal fun openMpv(koin: Koin, surface: Surface?, ready: LaunchResult.Ready, p
         knownDuration = ready.sourceDurationSeconds?.let { it - ready.timelineOffsetSeconds }?.takeIf { it > 0 },
         hasNextEpisode = hasNextEpisode,
         onQuit = { koin.get<dev.silage.app.AppExit>().quit() },
-        onToggleDolbyVision = if (compositorDv || helperRequested) ({
+        onToggleDolbyVision = if (compositorDv || helperRequested) (toggle@{
             val on = dvComparedOff.get()
-            mpv.command(*dvComparison(on).toTypedArray())
+            val profile = mpv.getProperty("current-tracks/video/dolby-vision-profile")?.toIntOrNull()
+            val command = dvComparison(on, profile) ?: return@toggle "Dolby Vision comparison needs a compatible base layer"
+            if (mpv.command(*command.toTypedArray()) < 0) return@toggle "Couldn't switch Dolby Vision comparison"
             dvComparedOff.set(!on)
             dvComparisonMessage(on)
         }) else null,
@@ -207,7 +211,7 @@ internal fun openMpv(koin: Koin, surface: Surface?, ready: LaunchResult.Ready, p
         video.apply(mpv::setProperty, mpv::getProperty)
         // Dolby Vision output for Profile 7 needs the frames' Dolby Vision metadata, which copy-back decoders drop.
         val dvProfile = mpv.getProperty("current-tracks/video/dolby-vision-profile")?.toIntOrNull()
-        if (compositorDv || helperRequested) dvDecoders(dvProfile)?.let { mpv.setProperty("hwdec", it) }
+        if (!softwareDecoding && (compositorDv || helperRequested)) dvDecoders(dvProfile)?.let { mpv.setProperty("hwdec", it) }
         // Wait on the first frame while the monitor switches to Dolby Vision (a few seconds of
         // black), so the opening isn't missed; play anyway if the switch doesn't happen.
         if (compositorDv && (output as? VideoOutput.OwnWindow)?.let { it.screen != null && it.fullscreen } == true && dvShouldHold(dvProfile, paused)) launch {
@@ -479,6 +483,22 @@ fun PlayingScreen(koin: Koin, contentId: String, fromStart: Boolean = false, fil
                 },
                 progress = { s, pos, paused -> lastPosition = pos; playback.updateProgress(s, pos, paused) },
                 stopSession = { s -> playback.stopPlayback(s) },
+                finishSession = { s, final ->
+                    final?.let { lastPosition = it.position }
+                    playback.stopPlayback(s, final?.position, final?.paused ?: false)
+                    // A movie watched to its credits or end leaves the watchlist, when Settings says so.
+                    val played = meta
+                    if (final != null && played?.contentId != null && !played.trailer &&
+                        dev.silage.app.detail.watchedThrough(final.position, final.duration, final.completed, played.credits?.start)) {
+                        val prefs = koin.get<dev.silage.app.ui.UiPrefs>()
+                        runCatching {
+                            withTimeoutOrNull(8_000) {
+                                dev.silage.app.detail.ItemActions(koin.get(), koin.get(), koin.get(), removeWatchedMovies = { prefs.removeWatchedMovies })
+                                    .tidyWatchlist(played.contentId, played.itemType)
+                            }
+                        }
+                    }
+                },
                 beforeClose = { outcome ->
                     if (outcome == PlayOutcome.Finished && change.get() == null && !nextRequested.get() && shuffle == null) {
                         withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Main) {
@@ -520,6 +540,8 @@ fun PlayingScreen(koin: Koin, contentId: String, fromStart: Boolean = false, fil
                 continue
             }
             if (outcome is PlayOutcome.Failed) { fullscreen?.leave(); error = outcome.message; break }
+            // Paused too long, or an administrator's stop: leave and say why (no retry, no Up next).
+            if (outcome is PlayOutcome.EndedByServer) { fullscreen?.leave(); error = outcome.notice; break }
             if (requested == null && shuffle != null) {
                 if (outcome is PlayOutcome.Completed) {
                     if (shuffle.latest == null) shuffle.refresh()
@@ -643,9 +665,11 @@ fun PartyPlayingScreen(koin: Koin, roomId: String, onDone: () -> Unit) {
             },
             progress = { s, pos, paused -> playback.updateProgress(s, pos, paused) },
             stopSession = { s -> playback.stopPlayback(s) },
+            finishSession = { s, final -> playback.stopPlayback(s, final?.position, final?.paused ?: false) },
         )
         when (val outcome = withContext(Dispatchers.IO) { session.play(play.contentId) }) {
             is PlayOutcome.Failed -> { fullscreen?.leave(); error = outcome.message }
+            is PlayOutcome.EndedByServer -> { fullscreen?.leave(); error = outcome.notice }
             else -> { fullscreen?.leave(); onDone() }
         }
     }

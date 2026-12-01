@@ -1,6 +1,7 @@
 package dev.silage.app.detail
 
 import dev.silage.app.browse.formatRuntime
+import dev.silage.app.browse.airDateEpisodeLabel
 import dev.silage.app.playback.hud.formatTime
 import org.siloserver.silo.model.catalog.EpisodeListItem
 import org.siloserver.silo.model.catalog.ItemDetail
@@ -38,6 +39,7 @@ data class EpisodeRow(
     val watched: Boolean,
     /** The still is blurred (spoiler settings, unwatched episode). */
     val blurStill: Boolean = false,
+    val airDateLabel: String? = null,
 )
 
 /** Saved position worth resuming from: in progress and not finished. */
@@ -63,6 +65,7 @@ fun ItemDetail.toDetailModel(
         backdropUrl = backdropUrl,
         backdropThumbhash = backdropThumbhash,
         metaLine = listOfNotNull(
+            airDateEpisodeLabel(episodeLabels, airDate).takeIf { type == "episode" },
             year.takeIf { it > 0 }?.toString(),
             if (isSeries) seasonCount?.let { if (it == 1) "1 season" else "$it seasons" } else formatRuntime(runtime),
             contentRating,
@@ -82,7 +85,7 @@ fun ItemDetail.toDetailModel(
 fun EpisodeListItem.toRow(spoilers: EpisodeSpoilerPrefs = EpisodeSpoilerPrefs.NONE): EpisodeRow = EpisodeRow(
     id = contentId,
     number = episodeNumber.toString(),
-    title = title?.takeIf { it.isNotBlank() } ?: "Episode $episodeNumber",
+    title = title?.takeIf { it.isNotBlank() } ?: airDateEpisodeLabel(episodeLabels, airDate) ?: "Episode $episodeNumber",
     overview = overview?.takeIf { it.isNotBlank() && !spoilers.hidesOverview(EpisodeSpoilers.isUnwatched(userData)) },
     stillUrl = stillUrl,
     stillThumbhash = stillThumbhash,
@@ -90,6 +93,7 @@ fun EpisodeListItem.toRow(spoilers: EpisodeSpoilerPrefs = EpisodeSpoilerPrefs.NO
     progress = userData.progress(),
     watched = userData?.played == true,
     blurStill = spoilers.hidesImage(EpisodeSpoilers.isUnwatched(userData), stillIsEpisodeStill),
+    airDateLabel = airDateEpisodeLabel(episodeLabels, airDate),
 )
 
 /** The episode a series' Play button starts: in progress, else the first unwatched, else the first. */

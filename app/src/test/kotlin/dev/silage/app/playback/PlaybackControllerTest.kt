@@ -83,4 +83,18 @@ class PlaybackControllerTest {
         assertEquals(listOf("sess-1"), stops)
         assertTrue(player.stopped)
     }
+
+    @Test fun stoppingBeforeTheFirstTickReportsThePlayheadInSourceTime() = runTest {
+        val player = FakePlayer()
+        var final: FinalPlaybackProgress? = null
+        val job = launch {
+            PlaybackController(player, { _, _, _ -> error("No periodic sample should have run") }, {}, finish = { _, sample -> final = sample })
+                .run(ready.copy(timelineOffsetSeconds = 120.0, sourceDurationSeconds = 600.0))
+        }
+        runCurrent()
+        player.state.value = PlayerState(positionSeconds = 4.25, loaded = false)
+        player.events.emit(PlayerEvent.Ended(EndReason.STOP, null))
+        job.join()
+        assertEquals(FinalPlaybackProgress(124.25, false, 600.0, false), final)
+    }
 }

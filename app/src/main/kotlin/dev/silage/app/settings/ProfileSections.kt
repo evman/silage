@@ -106,6 +106,16 @@ internal fun PostersSection(koin: Koin) {
         }
 
         Spacer(Modifier.height(40.dp))
+        Heading("Titles under posters", "Show the title and year under every poster, or only under the one you're on. Kept on this computer.")
+        val uiPrefs = remember { koin.get<dev.silage.app.ui.UiPrefs>() }
+        val prefsVersion by uiPrefs.changes.collectAsState()
+        val always = remember(prefsVersion) { uiPrefs.posterTitlesAlways }
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Pill("Selected poster only", selected = !always) { uiPrefs.posterTitlesAlways = false }
+            Pill("Every poster", selected = always) { uiPrefs.posterTitlesAlways = true }
+        }
+
+        Spacer(Modifier.height(40.dp))
         Heading("Shortcut buttons", "Favorite and watched buttons that appear on a poster when you point at it.")
         OnOff(ui.quickActionsEnabled) { on ->
             scope.launch { store.setFlag(SettingKeys.UI_CARD_QUICK_ACTIONS_ENABLED, on) { s, v -> s.copy(quickActionsEnabled = v) } }

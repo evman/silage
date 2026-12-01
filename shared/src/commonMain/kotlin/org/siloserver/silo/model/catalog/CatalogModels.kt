@@ -97,6 +97,8 @@ data class BrowseItem(
     @SerialName("machine_translated_fields") val machineTranslatedFields: List<String> = emptyList(),
     /** The box set a [BOX_SET_TYPE] search card stands for. */
     @SerialName("box_set") val boxSet: CatalogBoxSet? = null,
+    @SerialName("episode_labels") val episodeLabels: String? = null,
+    @SerialName("air_date") val airDate: String? = null,
 )
 
 @Serializable
@@ -251,6 +253,7 @@ data class ItemDetail(
     @SerialName("episode_number") val episodeNumber: Int? = null,
     @SerialName("episode_count") val episodeCount: Int? = null,
     @SerialName("air_date") val airDate: String? = null,
+    @SerialName("episode_labels") val episodeLabels: String? = null,
     @SerialName("is_specials") val isSpecials: Boolean? = null,
     @SerialName("user_data") val userData: LeafItemUserData? = null,
     /** The current user's personal star rating (1-5), when set. */
@@ -626,6 +629,7 @@ data class EpisodeListItem(
     @SerialName("pending_translation_language") val pendingTranslationLanguage: String? = null,
     /** Localized fields ("overview") whose text was machine-translated by AI. */
     @SerialName("machine_translated_fields") val machineTranslatedFields: List<String> = emptyList(),
+    @SerialName("episode_labels") val episodeLabels: String? = null,
 )
 
 @Serializable
@@ -702,6 +706,8 @@ data class WatchDetail(
     @SerialName("backdrop_url") val backdropUrl: String? = null,
     @SerialName("backdrop_thumbhash") val backdropThumbhash: String? = null,
     @SerialName("logo_url") val logoUrl: String? = null,
+    @SerialName("episode_labels") val episodeLabels: String? = null,
+    @SerialName("air_date") val airDate: String? = null,
 )
 
 // --- Person ---

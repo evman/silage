@@ -180,6 +180,8 @@ class CatalogRepository(
     suspend fun getItemBoxSet(contentId: String, libraryId: Int? = null): ApiResult<CatalogBoxSetDetail?> =
         catalogApi.getItemBoxSet(contentId, libraryId, artwork.request(ArtworkSurface.SIMILAR))
 
+    suspend fun getItemCollections(contentId: String, libraryId: Int? = null) = catalogApi.getItemCollections(contentId, libraryId)
+
     /**
      * Box sets matching a search, best match first. Box sets only come from
      * libraries with box sets in search, and a failed read answers none, so it

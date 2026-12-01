@@ -424,7 +424,10 @@ class PlayerHud(private val mpv: MpvPlayer, meta: PlaybackMeta,
             visibility.activity()
             keyboardFocus = true
             nav = nav.copy(fullscreen = isFullscreen())
-            val (next, effect) = nav.on(key)
+            // Back with the timed skip button up dismisses the button, not the player.
+            val dismissSkip = (key == HudKey.Escape || key == HudKey.Back) && nav.menu == HudMenu.None && skipTimer.timedShowing
+            if (dismissSkip) skipTimer.dismiss()
+            val (next, effect) = if (dismissSkip) nav to HudEffect.None else nav.on(key)
             nav = next
             when (effect) {
                 HudEffect.None -> Unit
@@ -536,6 +539,7 @@ class PlayerHud(private val mpv: MpvPlayer, meta: PlaybackMeta,
     private var lastInfoAt = 0L
     private var chaptersLoaded = false
     private val autoSkipped = mutableSetOf<SkipPrompt.Kind>()
+    private val skipTimer = SkipPillTimer()
 
     /** The primary button is held (a press reached the scene and no release yet): moves then drag. */
     private var primaryDown = false
@@ -701,12 +705,15 @@ class PlayerHud(private val mpv: MpvPlayer, meta: PlaybackMeta,
             ui.value = ui.value.copy(chapters = chapters)
             nav = nav.copy(hasChapters = chapters.isNotEmpty())
         }
-        val skip = SkipPrompt.at(s.positionSeconds, ui.value.meta.intro, ui.value.meta.credits,
+        val inMarker = SkipPrompt.at(s.positionSeconds, ui.value.meta.intro, ui.value.meta.credits,
             hasNextEpisode = onNextEpisode != null && hasNextEpisode(), recap = ui.value.meta.recap)
-        autoSkipAction(skip, autoSkip, autoSkipped)?.let { kind ->
+        autoSkipAction(inMarker, autoSkip, autoSkipped)?.let { kind ->
             autoSkipped += if (kind == SkipPrompt.Kind.NextEpisode) SkipPrompt.Kind.Credits else kind
-            if (kind == SkipPrompt.Kind.NextEpisode) actions.nextEpisode() else actions.seekTo(skip!!.target)
+            if (kind == SkipPrompt.Kind.NextEpisode) actions.nextEpisode() else actions.seekTo(inMarker!!.target)
         }
+        // The button itself is timed: up for 10 s, then back only while the controls are.
+        val pill = skipTimer.update(inMarker, now, s.paused, controlsUp = nav.visible && nav.menu == HudMenu.None)
+        val skip = pill?.prompt
         checkSleep(s.positionSeconds, knownDuration ?: s.durationSeconds, s.paused, now)
         if (ui.value.toast != null && now > toastUntil) ui.value = ui.value.copy(toast = null)
         // Hiding keeps the ring on a showing Skip button: Enter presses it.
@@ -742,6 +749,8 @@ class PlayerHud(private val mpv: MpvPlayer, meta: PlaybackMeta,
             focus = if (keyboardFocus && (visible || nav.focus == HudFocus.Skip)) nav.focus else null,
             info = info,
             skip = skip,
+            // In 40 steps, so the bar moves smoothly without redrawing the HUD every frame.
+            skipCountdown = pill?.countdown?.let { kotlin.math.ceil(it * 40f) / 40f },
             video = videoSession.settings,
             videoError = videoSession.error,
             fullscreen = isFullscreen(),

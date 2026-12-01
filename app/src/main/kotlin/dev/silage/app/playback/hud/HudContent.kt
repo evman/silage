@@ -100,6 +100,8 @@ data class HudUi(
     val speed: Double = 1.0,
     val info: List<Pair<String, String>> = emptyList(),
     val skip: SkipPrompt? = null,
+    /** The share of the skip button's timer left, drawn as a bar along it; null once it's untimed. */
+    val skipCountdown: Float? = null,
     /** "Play in 1080p?" or "Back to 4K", after repeated buffering. */
     val qualityOffer: QualityOffer? = null,
     val chapters: List<Chapter> = emptyList(),
@@ -205,9 +207,15 @@ fun HudContent(ui: HudUi, act: HudActions, clock: HudClock = remember { HudClock
                 Modifier.align(Alignment.BottomEnd).padding(end = 64.dp, bottom = if (ui.visible) 200.dp else 72.dp)
                     .focusRing(ui.focus == HudFocus.Skip, RoundedCornerShape(12.dp))
                     .clip(RoundedCornerShape(10.dp)).background(Color.White)
-                    .clickable { if (skip.kind == SkipPrompt.Kind.NextEpisode) act.nextEpisode() else act.seekTo(skip.target) }
-                    .padding(horizontal = 28.dp, vertical = 14.dp),
-            ) { Text(skip.label, color = Color.Black, fontSize = 18.sp, fontWeight = FontWeight.SemiBold) }
+                    .clickable { if (skip.kind == SkipPrompt.Kind.NextEpisode) act.nextEpisode() else act.seekTo(skip.target) },
+            ) {
+                Text(skip.label, color = Color.Black, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 28.dp, vertical = 14.dp))
+                // The timer: a bar along the bottom that empties, after which the button steps aside.
+                ui.skipCountdown?.let { left ->
+                    Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(left).height(4.dp).background(Color.Black.copy(alpha = 0.35f)))
+                }
+            }
         }
         ui.qualityOffer?.takeIf { ui.menu == HudMenu.None && ui.skip == null }?.let { offer ->
             Column(
@@ -252,7 +260,7 @@ private fun BottomHud(ui: HudUi, act: HudActions, clock: HudClock, modifier: Mod
             TimeLabel(clock, ui.duration, remaining = false)
             SeekBar(
                 clock, ui.duration, focused = ui.focus == HudFocus.Seek, chapters = ui.chapters, thumbnail = ui.thumbnail,
-                highlights = listOfNotNull(ui.meta.recap, ui.meta.intro, ui.meta.credits),
+                highlights = ui.meta.markers.ifEmpty { listOfNotNull(ui.meta.recap, ui.meta.intro, ui.meta.credits) },
                 onSeek = act::seekTo, onPreview = act::previewAt, modifier = Modifier.weight(1f),
             )
             TimeLabel(clock, ui.duration, remaining = true)
@@ -386,9 +394,10 @@ private fun SeekBar(
                 val end = if (edge >= w) w else edge - gap
                 fill(start, end, TrackColor)
                 fill(start, minOf(end, buffered), BufferedColor)
-                highlights.forEach { r -> fill(maxOf(start, x(r.start)), minOf(end, x(r.end)), HighlightColor) }
                 if (hover != null && hover > played) fill(maxOf(start, played), minOf(end, hover), HoverColor)
                 fill(start, minOf(end, played), Amber)
+                // Markers above the played part, so the intro or credits stay visible once watched past.
+                highlights.forEach { r -> fill(maxOf(start, x(r.start)), minOf(end, x(r.end)), HighlightColor) }
                 start = edge
             }
             val radius = thumbSize.toPx() / 2

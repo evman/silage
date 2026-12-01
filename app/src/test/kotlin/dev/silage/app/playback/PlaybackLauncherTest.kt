@@ -91,13 +91,13 @@ class PlaybackLauncherTest {
         assertIs<LaunchResult.Ready>(r)
         // The series and episode numbers ride along so the player can find the next episode.
         assertEquals(PlaybackMeta("Pilot", "Severance · S1 E3", TimeRange(30.0, 95.0), TimeRange(2900.0, 3000.0),
-            seriesId = "series-9", seriesTitle = "Severance", seasonNumber = 1, episodeNumber = 3, contentId = "ep-1"), r.meta)
+            seriesId = "series-9", seriesTitle = "Severance", seasonNumber = 1, episodeNumber = 3, contentId = "ep-1", itemType = "episode"), r.meta)
     }
 
     @Test fun movieLineIsItsYear() = runTest {
         val r = launcher(item = { WatchDetail(contentId = it, type = "movie", title = "Dune", year = 2021, versions = listOf(FileVersion(fileId = 1))) }).launch("m")
         assertIs<LaunchResult.Ready>(r)
-        assertEquals(PlaybackMeta("Dune", "2021", contentId = "m"), r.meta)
+        assertEquals(PlaybackMeta("Dune", "2021", contentId = "m", itemType = "movie"), r.meta)
     }
 
     private fun withSubs(delivery: String, selected: String?, embedded: String = "", stream: String = "/v") = SiloJson.decodeFromString(

@@ -66,7 +66,8 @@ fun AppShell(nav: AppNavigator, koin: Koin, current: Route, content: @Composable
     val menu = remember(current) {
         dev.silage.app.browse.CardMenu(
             play = { nav.go(Route.Playing(it)) }, playFromStart = { nav.go(Route.Playing(it, fromStart = true)) }, open = { nav.go(Route.Detail(it)) },
-            actions = dev.silage.app.detail.ItemActions(koin.get(), koin.get(), koin.get()), scope = scope,
+            actions = dev.silage.app.detail.ItemActions(koin.get(), koin.get(), koin.get(),
+                removeWatchedMovies = { koin.get<dev.silage.app.ui.UiPrefs>().removeWatchedMovies }), scope = scope,
             notify = { notice = it }, onWatchlistPage = current == Route.Watchlist,
             goToShow = { series, season, episode -> nav.go(Route.Detail(series, season, episode)) },
         )

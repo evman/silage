@@ -671,16 +671,19 @@ class SequencedPlayback(
             is ApiResult.NetworkError -> result
         }
     }
-    suspend fun stop(sessionId: String): ApiResult<Unit>? = mutex.withLock {
+    suspend fun stop(sessionId: String, finalPosition: Double? = null, paused: Boolean = false): ApiResult<Unit>? = mutex.withLock {
         val entry = load().find { it.sessionId == sessionId } ?: return@withLock null
-        stopEntry(entry)
+        val finalSample = finalPosition?.takeIf { it.isFinite() && it >= 0 && entry.sequence < Long.MAX_VALUE }
+            ?.let { PlaybackProgressV2(entry.installationId, entry.sequence + 1, it, paused) }
+        stopEntry(entry, finalSample = finalSample)
     }
-    private suspend fun stopEntry(original: PlaybackJournalEntry, attempts: Int = 3): ApiResult<Unit> {
+    private suspend fun stopEntry(original: PlaybackJournalEntry, attempts: Int = 3, finalSample: PlaybackProgressV2? = null): ApiResult<Unit> {
         if (original.terminal) return ApiResult.Success(Unit)
         var entry = original
         if (entry.stop == null) {
-            val sample = entry.progress
-            entry = entry.copy(stop = PlaybackStopV2(entry.installationId, newId(), sample?.sequence, sample?.position, sample?.isPaused))
+            val sample = finalSample ?: entry.progress
+            entry = entry.copy(sequence = sample?.sequence ?: entry.sequence,
+                stop = PlaybackStopV2(entry.installationId, newId(), sample?.sequence, sample?.position, sample?.isPaused))
             save(entry)
         }
         fun stopPending() = failure("identity_changed", "Playback authority changed; stop remains pending.")

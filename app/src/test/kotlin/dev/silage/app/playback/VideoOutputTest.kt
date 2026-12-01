@@ -118,6 +118,14 @@ class VideoOutputTest {
         }
     }
 
+    @Test fun softwareDecodingKeepsTheSelectedVideoOutput() {
+        for (output in listOf(VideoOutput.Embedded(1), VideoOutput.OwnWindow("DP-3"))) {
+            val normal = playbackMpvOptions(output, paused = false, muted = false)
+            val software = playbackMpvOptions(output, paused = false, muted = false, softwareDecoding = true)
+            assertEquals(normal + ("hwdec" to "no"), software)
+        }
+    }
+
     /** 1080p films on a 4K screen: mpv's high-quality profile and its sharpest upscaler (spec §6.3). */
     @Test fun everyOutputUpscalesWithHighQualityScalers() {
         for (o in listOf(VideoOutput.Embedded(1).mpvOptions("Linux"), VideoOutput.OwnWindow(null).mpvOptions("Linux"))) {

@@ -21,7 +21,24 @@ class ItemActions(
     private val membership: MembershipV2Api,
     private val personal: PersonalDataApi,
     private val tokens: TokenManager,
+    /** Settings → Playback → Remove watched movies from my watchlist. */
+    private val removeWatchedMovies: () -> Boolean = { false },
 ) {
+    /**
+     * Marks [itemId] watched as someone choosing to (not as a progress reset), and then takes a movie
+     * off the watchlist when Settings says so. Shows and episodes stay: there's more of them to watch.
+     */
+    suspend fun markWatched(itemId: String, type: String?): Boolean =
+        setWatched(itemId, true).also { if (it) tidyWatchlist(itemId, type) }
+
+    /** Takes a watched movie off the watchlist when Settings says so. True when it did. */
+    suspend fun tidyWatchlist(itemId: String, type: String?): Boolean {
+        if (!removesFromWatchlist(type, removeWatchedMovies())) return false
+        if (runCatching { inWatchlist(itemId) }.getOrNull() != true) return false
+        return runCatching { setWatchlist(itemId, false) }.getOrDefault(false)
+            .also { if (it) dev.silage.app.browse.WatchlistMemory.set(itemId, false) }
+    }
+
     private val ops = AtomicLong()
 
     /** Null when it couldn't be read (the toggle stays hidden). */
@@ -48,6 +65,20 @@ class ItemActions(
     }
 
     private fun ApiResult<*>.present(): Boolean? = (this as? ApiResult.Success)?.let { it.data != null }
+}
+
+/** Only movies leave the watchlist once watched: a series stays for its next episodes and seasons. */
+internal fun removesFromWatchlist(type: String?, enabled: Boolean): Boolean = enabled && type == "movie"
+
+/**
+ * Whether playback that just stopped counts as watching the movie: it ran to the end, reached the
+ * credits, or got past 90% when there's no credits marker.
+ */
+internal fun watchedThrough(position: Double, duration: Double?, completed: Boolean, creditsStart: Double?): Boolean = when {
+    completed -> true
+    creditsStart != null && creditsStart > 0 -> position >= creditsStart
+    duration != null && duration > 0 -> position >= duration * 0.9
+    else -> false
 }
 
 /**

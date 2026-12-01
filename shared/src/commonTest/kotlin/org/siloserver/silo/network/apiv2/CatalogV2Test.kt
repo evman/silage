@@ -14,6 +14,32 @@ import org.siloserver.silo.network.SiloJson
 import kotlin.test.*
 
 class CatalogV2Test {
+    @Test fun itemCollectionsUseTheCapabilityAndKeepLibraryAndPersonalCards() = runTest {
+        var supported = true
+        var reads = 0
+        val client = HttpClient(MockEngine { request ->
+            val json = when (request.url.encodedPath) {
+                "/api/v2/catalog/search/capabilities" -> """{"revision":"1","state":"ready","provider":"postgres","item_collections":$supported}"""
+                "/api/v2/catalog/items/movie/collections" -> {
+                    reads++
+                    assertEquals("42", request.url.parameters["library_id"])
+                    """{"items":[{"id":"a","source":"library","title":"Library picks","library_id":"42"},{"id":"b","source":"user","title":"My picks"}]}"""
+                }
+                else -> error("Unexpected request ${request.url}")
+            }
+            respond(json, headers = headersOf(HttpHeaders.ContentType, "application/json"))
+        })
+        try {
+            val api = CatalogV2Api(client, ApiV2Gate.Unrestricted)
+            val cards = assertIs<ApiResult.Success<List<CatalogItemCollection>>>(api.itemCollections("movie", 42)).data
+            assertEquals(listOf("library", "user"), cards.map { it.source })
+            assertEquals(42, cards.first().libraryId)
+            supported = false
+            assertEquals(emptyList(), assertIs<ApiResult.Success<List<CatalogItemCollection>>>(api.itemCollections("movie", 42)).data)
+            assertEquals(1, reads)
+        } finally { client.close() }
+    }
+
     private fun body(next: String? = null) = """{"items":[{"content_id":"m1","type":"movie","title":"Film"}],"page":{"has_more":${next != null}${next?.let { ",\"next_cursor\":\"$it\"" } ?: ""}},"total":10,"total_exact":false,"window_cursor":"window"}"""
 
     @Test fun getSortAndOpaqueContinuationKeepQuery() = runTest {

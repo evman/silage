@@ -22,6 +22,20 @@ class CardModelTest {
         assertTrue(c.landscape)
     }
 
+    @Test fun sportsCardsUseTheAirDateAndKeepNumbersAsFallback() {
+        val date = "2026-11-26"
+        val label = java.time.LocalDate.parse(date).format(java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM))
+        val section = org.siloserver.silo.network.SiloJson.decodeFromString<SectionItem>("""{
+          "content_id":"game","type":"episode","title":"Final","series_title":"League",
+          "season_number":2026,"episode_number":296,"episode_labels":"air_date","air_date":"$date"
+        }""")
+        assertEquals("$label · Final", section.toCard(true).caption)
+        assertEquals("S2026 E296 · Final", section.copy(airDate = "invalid").toCard(true).caption)
+        assertEquals("S2026 E296 · Final", section.copy(episodeLabels = "future_mode").toCard(true).caption)
+        val browse = BrowseItem("game", "episode", "Final", seriesTitle = "League", episodeLabels = "air_date", airDate = date)
+        assertEquals("$label · Final", browse.toCard().caption)
+    }
+
     @Test fun movieRowCardIsAPosterWithItsYear() {
         val c = SectionItem(contentId = "m1", type = "movie", title = "Dune", year = 2021, posterUrl = "http://s/p.jpg").toCard(landscape = false)
         assertEquals("Dune", c.title)

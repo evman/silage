@@ -131,26 +131,46 @@ fun LibraryScreen(koin: Koin, libraryId: Int, name: String, onOpen: (CardModel) 
 fun CollectionScreen(koin: Koin, collectionId: String, name: String, onOpen: (CardModel) -> Unit,
     onShuffle: (contentId: String, shuffleId: String) -> Unit = { _, _ -> },
     /** A profile's own collection (catalog source `user_collection`) rather than a library's. */
-    personal: Boolean = false) {
+    personal: Boolean = false, libraryId: Int? = null) {
     val shuffle = dev.silage.app.playback.rememberShuffleStart(koin,
         if (personal) org.siloserver.silo.model.shuffle.ShuffleScopeKind.USER_COLLECTION else org.siloserver.silo.model.shuffle.ShuffleScopeKind.LIBRARY_COLLECTION,
         collectionId, onShuffle)
     val sections = remember { koin.get<SectionRepository>() }
+    val pager = rememberEntry("collection:$collectionId:$personal:$libraryId") {
+        LibraryPager<CatalogContinuationV2> { c ->
+            sections.getLibraryCollectionItems(collectionId, continuation = c, limit = 60, libraryId = libraryId,
+                source = collectionSource(personal)).toPage()
+        }
+    }
+    CatalogGrid(name, pager, onOpen, shuffle = shuffle)
+}
+
+@Composable
+fun StudioNetworkScreen(koin: Koin, name: String, facet: org.siloserver.silo.catalog.filter.CatalogFacet, onOpen: (CardModel) -> Unit) {
+    val catalog = remember { koin.get<CatalogRepository>() }
+    val pager = rememberEntry("studio-network:$facet:$name") {
+        val groups = LibraryFilters().toggle(facet, name).groups()
+        LibraryPager<CatalogContinuationV2> { c ->
+            catalog.browse(mediaType = "video", sort = "title", order = "asc", continuation = c, limit = 60,
+                queryGroups = groups, match = "all").toPage()
+        }
+    }
+    CatalogGrid(name, pager, onOpen, emptyText = "No matching titles in your libraries")
+}
+
+@Composable
+private fun CatalogGrid(name: String, pager: LibraryPager<CatalogContinuationV2>, onOpen: (CardModel) -> Unit,
+    emptyText: String = "Nothing here yet", shuffle: (() -> Unit)? = null) {
     val scope = rememberCoroutineScope()
     var focused by remember { mutableStateOf<CardModel?>(null) }
     var lastFocused by rememberSaveable { mutableStateOf<String?>(null) }
-    val pager = rememberEntry("collection:$collectionId:$personal") {
-        LibraryPager<CatalogContinuationV2> { c ->
-            sections.getLibraryCollectionItems(collectionId, continuation = c, limit = 60, source = collectionSource(personal)).toPage()
-        }
-    }
     val state by pager.state.collectAsState()
     LaunchedEffect(pager) { if (pager.state.value.items.isEmpty()) pager.loadMore() }
     val first = rememberInitialFocus(state.items.isNotEmpty())
     Box(Modifier.fillMaxSize()) {
         PageBackdrop(focused)
         PosterGrid(state, { scope.launch { pager.loadMore() } }, { scope.launch { pager.retry() } }, onOpen, { focused = it; lastFocused = it.id },
-            firstFocus = first, restoreId = lastFocused, header = {
+            firstFocus = first, restoreId = lastFocused, emptyText = emptyText, header = {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(Modifier.padding(top = 56.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
                     Text(name, color = Silage.Text, fontSize = 48.sp, fontWeight = FontWeight.Bold)

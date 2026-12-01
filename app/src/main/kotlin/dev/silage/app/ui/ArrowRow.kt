@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+
 package dev.silage.app.ui
 
 import androidx.compose.animation.AnimatedVisibility
@@ -5,6 +7,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -53,6 +58,9 @@ internal const val ArrowScrollFraction = 0.8f
  * [arrowOffsetY] moves the buttons up from the row's centre (e.g. to centre
  * them on the artwork rather than artwork plus caption).
  */
+/** The bring-into-view behaviour from outside a page that replaced it for its own vertical list (see HomeLayout). */
+val LocalOuterBringIntoViewSpec = androidx.compose.runtime.staticCompositionLocalOf<BringIntoViewSpec?> { null }
+
 @Composable
 fun ArrowRow(
     modifier: Modifier = Modifier,
@@ -69,7 +77,16 @@ fun ArrowRow(
         scope.launch { state.animateScrollBy(direction * state.layoutInfo.viewportSize.width * ArrowScrollFraction) }
     }
     Box(modifier.hoverable(hover)) {
-        LazyRow(state = state, contentPadding = contentPadding, horizontalArrangement = horizontalArrangement, content = content)
+        // Inside a page that changed how focused rows scroll into view (Home), keep the usual
+        // sideways behaviour for the cards themselves.
+        val outer = LocalOuterBringIntoViewSpec.current
+        if (outer != null) {
+            CompositionLocalProvider(LocalBringIntoViewSpec provides outer) {
+                LazyRow(state = state, contentPadding = contentPadding, horizontalArrangement = horizontalArrangement, content = content)
+            }
+        } else {
+            LazyRow(state = state, contentPadding = contentPadding, horizontalArrangement = horizontalArrangement, content = content)
+        }
         val arrowModifier = Modifier.padding(bottom = arrowOffsetY * 2)
         AnimatedVisibility(hovered && state.canScrollBackward, Modifier.align(Alignment.CenterStart).then(arrowModifier), enter = fadeIn(), exit = fadeOut()) {
             RowArrowButton(forward = false) { page(-1) }

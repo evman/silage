@@ -181,6 +181,33 @@ class DesktopDownloadsTest {
         assertEquals(1.5 to "2026-10-31T00:00:00Z", unsyncedPosition("1.5 2026-10-31T00:00:00Z"))
     }
 
+    @Test fun downloadedPlaybackUsesTheLastCreditsAfterAMidCreditsScene() {
+        val timing = org.siloserver.silo.network.SiloJson.decodeFromString<OfflineVideoTiming>("""{
+          "duration_seconds":500,"credits":{"start":410,"end":430},"marker_segments":[
+            {"kind":"credits","start_seconds":410,"end_seconds":430},
+            {"kind":"credits","start_seconds":460,"end_seconds":500}
+          ]
+        }""")
+        assertEquals(460.0, timing.finalCreditsStart())
+        assertEquals(410.0, timing.copy(segments = emptyList()).finalCreditsStart())
+        assertEquals(null, timing.copy(segments = emptyList(), credits = null).finalCreditsStart())
+    }
+
+    @Test fun pendingOfflineCompletionSurvivesAReplayBeforeSync() = runBlocking {
+        val d = downloads()
+        d.request(spec, DownloadQuality.Original)
+        waitFor("the download") { d.rows.value.singleOrNull()?.finished == true }
+        serverDown = true
+        d.savePosition("dl/1", 430.0, 500.0)
+        d.finishedAt("dl/1", 460.0, 500.0)
+        assertEquals(null, d.position("dl/1"))
+        d.savePosition("dl/1", 20.0, 500.0)
+        d.syncPositionsSoon()
+        waitFor("the unsent completion") { syncBodies.isNotEmpty() }
+        assertTrue("\"position_ms\":500000" in syncBodies.first(), syncBodies.first())
+        assertEquals(20.0, d.position("dl/1"))
+    }
+
     @Test fun removingDeletesTheFilesAndRemembersToTellTheServer() = runBlocking {
         val deletions = FileDownloadDeletions(root.resolve("deletions.json"), authorities, NoDevices)
         val d = downloads(DownloadsRepository(api, deletions, authorities, null, org.siloserver.silo.network.DefaultIdentityTransitionBarrier()))

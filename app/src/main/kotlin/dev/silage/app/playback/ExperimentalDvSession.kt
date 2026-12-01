@@ -58,14 +58,16 @@ internal fun dvHoldEnds(now: Long, heldSince: Long, activeSince: Long?, unavaila
     unavailable || now - heldSince >= DV_HOLD_MAX_MS || (activeSince != null && now - activeSince >= DV_SETTLE_MS)
 
 /**
- * The mpv command that turns Dolby Vision [on] or off for comparison. Off strips the frames'
- * Dolby Vision metadata (mpv's format filter): the renderer shows the HDR10 base layer, and the
- * signal session, which needs that metadata, gives the monitor back to normal HDR.
+ * Profile 7 and 8 have compatible base layers. Profile 5 needs its metadata to render correct colors.
+ * An unknown profile also keeps its metadata. Turning comparison off always removes the filter.
  */
-internal fun dvComparison(on: Boolean): List<String> =
-    if (on) listOf("vf", "remove", "@silage-dv-off") else listOf("vf", "add", "@silage-dv-off:format:dolbyvision=no")
+internal fun dvComparison(on: Boolean, profile: Int?): List<String>? = when {
+    on -> listOf("vf", "remove", "@silage-dv-off")
+    profile == 7 || profile == 8 -> listOf("vf", "add", "@silage-dv-off:format:dolbyvision=no")
+    else -> null
+}
 
-internal fun dvComparisonMessage(on: Boolean): String = if (on) "Dolby Vision on" else "Dolby Vision off: HDR10"
+internal fun dvComparisonMessage(on: Boolean): String = if (on) "Dolby Vision on" else "Dolby Vision off: showing base layer"
 
 /** How Silage gets the monitor into Dolby Vision, if at all. */
 internal enum class DvPath { None, Compositor, Helper }

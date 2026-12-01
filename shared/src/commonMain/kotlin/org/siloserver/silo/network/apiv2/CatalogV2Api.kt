@@ -161,6 +161,16 @@ class CatalogV2Api(
         client.get("/api/v2/catalog/search/capabilities") { scope?.let { authScope(it) } }
     }) { it }
 
+    suspend fun itemCollections(id: String, libraryId: Int? = null): ApiResult<List<CatalogItemCollection>> {
+        if ((searchCapabilities() as? ApiResult.Success)?.data?.itemCollections != true) return ApiResult.Success(emptyList())
+        return read<CatalogItemCollectionsV2, List<CatalogItemCollection>>({ scope ->
+            client.get("/api/v2/catalog/items/${id.encodeURLPathPart()}/collections") {
+                scope?.let { authScope(it) }
+                parameter("library_id", libraryId)
+            }
+        }) { it.items.filter { card -> card.source == "library" || card.source == "user" } }
+    }
+
     suspend fun libraryCollections(libraryId: String): ApiResult<LibraryCollectionTabV2> = read<LibraryCollectionTabV2, LibraryCollectionTabV2>({ scope ->
         client.get("/api/v2/library/$libraryId/collections") { scope?.let { authScope(it) } }
     }) { it }

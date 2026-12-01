@@ -111,16 +111,18 @@ class ExperimentalDvSessionTest {
         assertFalse(dvShouldHold(profile = 4, startPaused = false))
     }
 
-    /**
-     * Dolby Vision off strips the frames' Dolby Vision metadata (mpv's format filter), so the
-     * renderer shows the HDR10 base layer and the KWin session, which needs that metadata,
-     * hands the monitor back to normal HDR; on puts it back.
-     */
-    @Test fun dolbyVisionCanBeComparedWithItsHdr10BaseLayer() {
-        assertEquals(listOf("vf", "add", "@silage-dv-off:format:dolbyvision=no"), dvComparison(on = false))
-        assertEquals(listOf("vf", "remove", "@silage-dv-off"), dvComparison(on = true))
-        assertEquals("Dolby Vision off: HDR10", dvComparisonMessage(on = false))
+    @Test fun dolbyVisionCanBeComparedWithACompatibleBaseLayer() {
+        val stripMetadata = listOf("vf", "add", "@silage-dv-off:format:dolbyvision=no")
+        assertEquals(stripMetadata, dvComparison(on = false, profile = 7))
+        assertEquals(stripMetadata, dvComparison(on = false, profile = 8))
+        assertEquals(listOf("vf", "remove", "@silage-dv-off"), dvComparison(on = true, profile = null))
+        assertEquals("Dolby Vision off: showing base layer", dvComparisonMessage(on = false))
         assertEquals("Dolby Vision on", dvComparisonMessage(on = true))
+    }
+
+    @Test fun comparisonKeepsDolbyVisionMetadataForProfile5AndUnknownSources() {
+        assertEquals(null, dvComparison(on = false, profile = 5))
+        assertEquals(null, dvComparison(on = false, profile = null))
     }
 
     @Test fun choosesTheDolbyVisionPath() {

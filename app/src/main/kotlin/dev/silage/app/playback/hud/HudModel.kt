@@ -438,6 +438,50 @@ data class SkipPrompt(val label: String, val target: Double, val kind: Kind = Ki
     }
 }
 
+/**
+ * Silo's "ask" rule for the Skip Intro, Skip Recap, Skip Credits and Next Episode buttons (silo-server's
+ * intro-skip design, as Silo's other apps follow it): when a marker starts, its button shows with a
+ * [seconds] countdown. When that runs out, or the viewer presses Back, it steps aside, and comes back
+ * without a timer only while the player's controls are up and the position is still inside the marker.
+ * A pause freezes the countdown. Leaving the marker and coming back into it offers the button again.
+ */
+class SkipPillTimer(private val seconds: Double = SKIP_PILL_SECONDS) {
+    /** What to draw: [prompt], with [countdown] the share of its timer left (null once it has stepped aside). */
+    data class Shown(val prompt: SkipPrompt, val countdown: Float?)
+
+    private var marker: Pair<SkipPrompt.Kind, Double>? = null
+    private var remaining = seconds
+    private var lastMs: Long? = null
+    private var withdrawn = false
+
+    /** Whether the timed button is up (it, not the player, takes Back). */
+    var timedShowing = false
+        private set
+
+    fun update(prompt: SkipPrompt?, nowMs: Long, paused: Boolean, controlsUp: Boolean): Shown? {
+        if (prompt == null) { marker = null; lastMs = null; timedShowing = false; return null }
+        // Credits and Next Episode are the same marker: switching between them keeps the timer.
+        val key = (if (prompt.kind == SkipPrompt.Kind.NextEpisode) SkipPrompt.Kind.Credits else prompt.kind) to prompt.target
+        if (key != marker) { marker = key; remaining = seconds; withdrawn = false; lastMs = nowMs }
+        val elapsed = (nowMs - (lastMs ?: nowMs)).coerceAtLeast(0) / 1000.0
+        lastMs = nowMs
+        if (!withdrawn && !paused) remaining -= elapsed
+        if (remaining <= 0) withdrawn = true
+        timedShowing = !withdrawn
+        return when {
+            !withdrawn -> Shown(prompt, (remaining / seconds).toFloat().coerceIn(0f, 1f))
+            controlsUp -> Shown(prompt, null)
+            else -> null
+        }
+    }
+
+    /** Back on the timed button: it steps aside (returning with the controls). */
+    fun dismiss() { if (marker != null) { withdrawn = true; timedShowing = false } }
+}
+
+/** How long a skip button stays up by itself, as in Silo's other apps. */
+const val SKIP_PILL_SECONDS = 10.0
+
 /** Which markers the player jumps past by itself (Settings → Playback). */
 data class AutoSkip(val intro: Boolean = false, val recap: Boolean = false, val credits: Boolean = false)
 

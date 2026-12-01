@@ -61,23 +61,23 @@ fun formatRuntime(minutes: Int?): String? = minutes?.takeIf { it > 0 }?.let { if
 private fun progressOf(position: Double?, duration: Double?): Float? =
     if (position != null && duration != null && position > 0 && duration > 0) (position / duration).coerceIn(0.0, 1.0).toFloat() else null
 
-private fun episodeCaption(season: Int?, episode: Int?, title: String): String =
-    listOfNotNull(season?.let { "S$it" }, episode?.let { "E$it" }).joinToString(" ").let { if (it.isBlank()) title else "$it · $title" }
-
 private fun card(
     id: String, type: String, title: String, seriesTitle: String?, season: Int?, episode: Int?, year: Int,
     runtime: Int?, rating: String?, overview: String?, position: Double?, duration: Double?,
     posterUrl: String?, posterThumbhash: String?, backdropUrl: String?, backdropThumbhash: String?, logoUrl: String?,
     played: Boolean, landscape: Boolean, inWatchlist: Boolean = false,
     badges: org.siloserver.silo.overlays.OverlayData? = null, favorite: Boolean = false, imageIsStill: Boolean? = null,
+    episodeLabels: String? = null, airDate: String? = null,
 ): CardModel {
     val isEpisode = type == "episode" && seriesTitle != null
     val image = if (landscape) backdropUrl ?: posterUrl else posterUrl
     val hash = if (landscape && backdropUrl != null) backdropThumbhash else posterThumbhash
     return CardModel(
         id = id,
-        title = if (isEpisode) seriesTitle!! else title,
-        caption = if (isEpisode) episodeCaption(season, episode, title) else year.takeIf { it > 0 }?.toString(),
+        title = if (isEpisode) seriesTitle else title,
+        caption = if (type == "episode") episodeLabel(season, episode, episodeLabels, airDate)?.let {
+            if (isEpisode && title.isNotBlank()) "$it · $title" else it
+        } ?: title.takeIf { isEpisode } else year.takeIf { it > 0 }?.toString(),
         imageUrl = image,
         thumbhash = hash,
         landscape = landscape,
@@ -104,6 +104,7 @@ fun SectionItem.toCard(landscape: Boolean): CardModel = card(
     userState?.played == true, landscape, inWatchlist = userState?.inWatchlist == true,
     badges = org.siloserver.silo.overlays.OverlayDataExtractor.fromSectionItem(this), favorite = userState?.isFavorite == true,
     imageIsStill = org.siloserver.silo.model.settings.EpisodeSpoilers.selectedImageIsStill(this).takeIf { landscape } ?: posterIsEpisodeStill,
+    episodeLabels = episodeLabels, airDate = airDate,
 ).copy(progressUpdatedAt = progressUpdatedAt, seriesId = seriesId, seasonNumber = seasonNumber, itemSource = itemSource)
 
 fun BrowseItem.toCard(): CardModel = boxSetCard?.toCard() ?: card(
@@ -112,4 +113,5 @@ fun BrowseItem.toCard(): CardModel = boxSetCard?.toCard() ?: card(
     played = userState?.played == true, landscape = false, inWatchlist = userState?.inWatchlist == true,
     badges = org.siloserver.silo.overlays.OverlayDataExtractor.fromBrowseItem(this), favorite = userState?.isFavorite == true,
     imageIsStill = posterIsEpisodeStill,
+    episodeLabels = episodeLabels, airDate = airDate,
 ).copy(seriesId = seriesId, seasonNumber = seasonNumber)

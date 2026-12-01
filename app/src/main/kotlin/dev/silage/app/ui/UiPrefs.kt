@@ -30,6 +30,9 @@ private data class UiPrefsFile(
     val sidebar: List<SidebarLibraryPref> = emptyList(),
     /** auto (detect the monitor's HDR), on, or off. */
     val hdrMode: String = "auto",
+    val linuxHardwareDecoding: Boolean = true,
+    /** Titles under posters: "focus" (only the selected poster's) or "always". */
+    val posterTitles: String = "focus",
     val experimentalDolbyVision: Boolean = false,
     /** Where the main window was left (Windows). */
     val window: dev.silage.app.SavedWindow? = null,
@@ -40,6 +43,8 @@ private data class UiPrefsFile(
     val linuxWindowed: Boolean = false,
     /** Play the next episode after the "Up next" countdown. */
     val autoplayNext: Boolean = true,
+    /** Take a movie off the watchlist once it's watched (series stay for what's next). */
+    val removeWatchedMovies: Boolean = true,
     /** Jump past intro markers without pressing Skip Intro. */
     val autoSkipIntro: Boolean = false,
     /** The calendar's Following / Trending / All choice. */
@@ -138,6 +143,15 @@ class UiPrefs(private val path: Path) {
         get() = read().hdrMode
         set(value) = write { it.copy(hdrMode = value) }
 
+    var linuxHardwareDecoding: Boolean
+        get() = read().linuxHardwareDecoding
+        set(value) = write { it.copy(linuxHardwareDecoding = value) }
+
+    /** Show every poster's title and details underneath, not just the selected poster's. */
+    var posterTitlesAlways: Boolean
+        get() = read().posterTitles == "always"
+        set(value) = write { it.copy(posterTitles = if (value) "always" else "focus") }
+
     var experimentalDolbyVision: Boolean
         get() = read().experimentalDolbyVision
         set(value) = write { it.copy(experimentalDolbyVision = value) }
@@ -173,6 +187,10 @@ class UiPrefs(private val path: Path) {
     var autoplayNext: Boolean
         get() = read().autoplayNext
         set(value) = write { it.copy(autoplayNext = value) }
+
+    var removeWatchedMovies: Boolean
+        get() = read().removeWatchedMovies
+        set(value) = write { it.copy(removeWatchedMovies = value) }
 
     var autoSkipIntro: Boolean
         get() = read().autoSkipIntro

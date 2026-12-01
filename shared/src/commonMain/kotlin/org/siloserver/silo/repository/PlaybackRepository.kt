@@ -5,10 +5,15 @@ import org.siloserver.silo.model.playback.PlaybackReplanRequestV3
 import org.siloserver.silo.model.playback.PlaybackRouteEventV3
 import org.siloserver.silo.model.playback.PlaybackStartRequestV3
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import org.siloserver.silo.network.ApiResult
 import org.siloserver.silo.network.AuthScopeSnapshot
 
 class PlaybackRepository(private val sequenced: SequencedPlayback) {
+    private val _finalizedProgress = MutableStateFlow(0L)
+    val finalizedProgress = _finalizedProgress.asStateFlow()
     suspend fun controlOwner(sessionId: String): Pair<AuthScopeSnapshot, String?>? = sequenced.controlOwner(sessionId)
     fun isSequenced(sessionId: String): Boolean = sequenced.owns(sessionId)
     /** See [SequencedPlayback.serverFeatures]. */
@@ -56,6 +61,8 @@ class PlaybackRepository(private val sequenced: SequencedPlayback) {
         guarded { sequenced.progress(sessionId, position, isPaused) ?: unknownSession() }
 
     /** Stops an active playback session. */
-    suspend fun stopPlayback(sessionId: String): ApiResult<Unit> =
-        guarded { sequenced.stop(sessionId) ?: unknownSession() }
+    suspend fun stopPlayback(sessionId: String, finalPosition: Double? = null, paused: Boolean = false): ApiResult<Unit> =
+        guarded { sequenced.stop(sessionId, finalPosition, paused) ?: unknownSession() }.also { result ->
+            if (result is ApiResult.Success && finalPosition != null) _finalizedProgress.update { it + 1 }
+        }
 }

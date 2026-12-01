@@ -23,6 +23,8 @@ sealed interface PlayOutcome {
     /** Played to the end of the file: time for "Up next". */
     data object Completed : PlayOutcome
     data class Failed(val message: String) : PlayOutcome
+    /** The server ended the session for good (paused too long, or an administrator); [notice] says why. */
+    data class EndedByServer(val notice: String) : PlayOutcome
 }
 
 /**
@@ -34,9 +36,12 @@ sealed interface PlayOutcome {
 class PlaybackSession(
     private val launch: suspend (contentId: String) -> LaunchResult,
     private val openPlayer: (LaunchResult.Ready) -> OpenedPlayer,
-    private val progress: suspend (sessionId: String, position: Double, paused: Boolean) -> Unit,
+    /** Reports progress; returning the server's answer lets the session notice the server ending it. */
+    private val progress: suspend (sessionId: String, position: Double, paused: Boolean) -> Any?,
     private val stopSession: suspend (sessionId: String) -> Unit,
     private val beforeClose: suspend (PlayOutcome) -> Unit = {},
+    private val finishSession: suspend (String, FinalPlaybackProgress?) -> Unit = { id, _ -> stopSession(id) },
+    private val observeState: ((dev.silage.player.PlayerState) -> Unit)? = null,
 ) {
     suspend fun play(contentId: String): PlayOutcome {
         val ready = when (val r = launch(contentId)) {
@@ -50,21 +55,25 @@ class PlaybackSession(
             return PlayOutcome.Failed("Couldn't start the video player: ${t.message}")
         }
         try {
-            val end = PlaybackController(
+            val controller = PlaybackController(
                 player,
                 progress = progress,
-                stop = { sessionId -> player.close(); stopSession(sessionId) },
-            ).run(ready) {
+                stop = stopSession,
+                finish = { sessionId, final -> player.close(); finishSession(sessionId, final) },
+                observeState = observeState,
+            )
+            val end = controller.run(ready) {
                 if (it is PlayerEvent.Ended && it.reason == EndReason.ERROR) PlaybackLog.recordFailure(it.error, it.log)
-                beforeClose(outcome(it))
+                beforeClose(outcome(it, controller.serverEndedNotice))
             }
-            return outcome(end)
+            return outcome(end, controller.serverEndedNotice)
         } finally {
             player.close()
         }
     }
 
-    private fun outcome(end: PlayerEvent): PlayOutcome = when {
+    private fun outcome(end: PlayerEvent, serverEnded: String?): PlayOutcome = when {
+        serverEnded != null -> PlayOutcome.EndedByServer(serverEnded)
         end is PlayerEvent.Ended && end.reason == EndReason.ERROR -> PlayOutcome.Failed("Playback failed: ${end.error ?: "unknown error"}")
         end is PlayerEvent.Ended && end.reason == EndReason.EOF -> PlayOutcome.Completed
         else -> PlayOutcome.Finished

@@ -26,6 +26,8 @@ data class ShuffleNextPick(
     val runtimeMinutes: Int,
     /** An episode the profile hasn't started, by the pick's own watch state; never a movie. */
     val isUnwatched: Boolean,
+    val episodeLabels: String? = null,
+    val airDate: String? = null,
 )
 
 /** Names what a shuffle draws from: "Movies", or "Breaking Bad · Season 2" for a season. */
@@ -56,6 +58,8 @@ internal fun SectionItem.toShuffleNextPick(): ShuffleNextPick {
         overview = overview,
         runtimeMinutes = runtime ?: 0,
         isUnwatched = episode && EpisodeSpoilers.isUnwatched(this),
+        episodeLabels = episodeLabels,
+        airDate = airDate,
     )
 }
 

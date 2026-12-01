@@ -278,7 +278,10 @@ fun main(args: Array<String>) {
                             }
                             // Finishes interrupted downloads and keeps this profile's list current.
                             LaunchedEffect(signedIn) { if (signedIn) koin.get<dev.silage.app.downloads.DesktopDownloads>().start() }
-                            CompositionLocalProvider(dev.silage.app.settings.LocalProfileUi provides ui) {
+                            val uiPrefsVersion by uiPrefs.changes.collectAsState()
+                            val posterTitlesAlways = remember(uiPrefsVersion) { uiPrefs.posterTitlesAlways }
+                            CompositionLocalProvider(dev.silage.app.settings.LocalProfileUi provides ui,
+                                dev.silage.app.browse.LocalPosterTitlesAlways provides posterTitlesAlways) {
                             KeyRoot(route, onBack = nav::back, onQuit = closeSilage,
                                 onFullscreen = { playbackFullscreen.toggle() }, onSearch = { if (route !in setOf(Route.Connect, Route.SignIn, Route.Profiles, Route.Search)) nav.go(Route.Search) }) {
                                 EntryHost(nav) { entry -> dev.silage.app.nav.BrowseNavigation(nav) { AppRoutes(koin, nav, entry.route) } }
@@ -461,18 +464,24 @@ private fun AppRoutes(koin: Koin, nav: AppNavigator, route: Route) {
         }
         Route.Home -> AppShell(nav, koin, route) {
             HomeScreen(koin, onOpen = { nav.go(Route.Detail(it.openTarget)) }, onPlay = { nav.go(Route.Playing(it.openTarget)) },
-                onExploreAll = { id, title -> nav.go(Route.Section(id, title)) })
+                onExploreAll = { id, title -> nav.go(Route.Section(id, title)) },
+                onCollection = { c -> nav.go(Route.Collection(c.id, c.title, personal = c.isUserCollection, libraryId = c.libraryIdInt)) })
         }
         is Route.Section -> AppShell(nav, koin, route) {
             dev.silage.app.home.SectionPageScreen(koin, route.id, route.title, route.libraryId, onOpen = { nav.go(Route.Detail(it.openTarget)) })
         }
         is Route.Library -> AppShell(nav, koin, route) {
-            LibraryScreen(koin, route.id, route.name, onOpen = { nav.go(Route.Detail(it.openTarget)) }, onOpenCollection = { id, name -> nav.go(Route.Collection(id, name)) },
+            LibraryScreen(koin, route.id, route.name, onOpen = { nav.go(Route.Detail(it.openTarget, libraryId = route.id)) },
+                onOpenCollection = { id, name -> nav.go(Route.Collection(id, name, libraryId = route.id)) },
                 onShuffle = { first, shuffleId -> nav.go(Route.Playing(first, shuffleId = shuffleId)) })
         }
         is Route.Collection -> AppShell(nav, koin, route) {
-            CollectionScreen(koin, route.id, route.name, personal = route.personal, onOpen = { nav.go(Route.Detail(it.openTarget)) },
+            CollectionScreen(koin, route.id, route.name, personal = route.personal, libraryId = route.libraryId,
+                onOpen = { nav.go(Route.Detail(it.openTarget, libraryId = route.libraryId)) },
                 onShuffle = { first, shuffleId -> nav.go(Route.Playing(first, shuffleId = shuffleId)) })
+        }
+        is Route.StudioNetwork -> AppShell(nav, koin, route) {
+            dev.silage.app.browse.StudioNetworkScreen(koin, route.name, route.facet, onOpen = { nav.go(Route.Detail(it.openTarget)) })
         }
         Route.ForYou ->AppShell(nav, koin, route) {
             dev.silage.app.home.ForYouScreen(koin, onOpen = { nav.go(Route.Detail(it.openTarget)) }, onPlay = { nav.go(Route.Playing(it.openTarget)) },
@@ -485,10 +494,12 @@ private fun AppRoutes(koin: Koin, nav: AppNavigator, route: Route) {
             AppShell(nav, koin, route) {
                 dev.silage.app.browse.BoxSetScreen(koin, libraryId, boxSetId, onOpen = { nav.go(Route.Detail(it.openTarget)) }, onPlay = { nav.go(Route.Playing(it)) })
             }
-        } ?: DetailScreen(koin, route.contentId, initialSeason = route.season, focusEpisode = route.episode,
+        } ?: DetailScreen(koin, route.contentId, initialSeason = route.season, focusEpisode = route.episode, libraryId = route.libraryId,
             onPlay = { id, fromStart, fileId -> nav.go(Route.Playing(id, fromStart, fileId)) },
             onWatchTogether = { item -> nav.go(Route.WatchParty(item)) },
             onPerson = { id, name -> nav.go(Route.Person(id, name)) },
+            onCollection = { card -> nav.go(Route.Collection(card.id, card.title, personal = card.source == "user", libraryId = card.libraryId)) },
+            onStudioNetwork = { name, facet -> nav.go(Route.StudioNetwork(name, facet)) },
             onShuffle = { first, shuffleId -> nav.go(Route.Playing(first, shuffleId = shuffleId)) },
             onTrailer = { trailer -> nav.go(Route.Playing("trailer:${trailer.url}", trailer = trailer)) },
             onOpen = { id -> nav.go(Route.Detail(id)) })

@@ -603,10 +603,10 @@ class HomeViewModel(
 private fun ResolvedSection.isProgressRow() = sectionType in setOf("continue_watching", "in_progress", "next_up", "up_next")
 
 /** Drops [isRemoved] cards from the progress rows; a row left empty goes too. */
-private fun List<ResolvedSection>.removingFromProgressRows(isRemoved: (SectionItem) -> Boolean): List<ResolvedSection> =
+internal fun List<ResolvedSection>.removingFromProgressRows(isRemoved: (SectionItem) -> Boolean): List<ResolvedSection> =
     map { section ->
         if (section.isProgressRow()) section.copy(items = section.items.filterNot(isRemoved)) else section
-    }.filter { it.items.isNotEmpty() }
+    }.filter { it.hasCards }
 
 private fun List<ResolvedSection>.duplicateSectionKeyCount(): Int =
     size - distinctBy(ResolvedSection::id).size

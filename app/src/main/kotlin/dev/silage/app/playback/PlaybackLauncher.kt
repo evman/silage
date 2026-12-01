@@ -2,6 +2,7 @@ package dev.silage.app.playback
 
 import dev.silage.app.detail.toOption
 import dev.silage.app.detail.resumePosition
+import dev.silage.app.browse.episodeLabel
 import org.siloserver.silo.model.catalog.TimeRange
 import org.siloserver.silo.model.catalog.WatchDetail
 import org.siloserver.silo.model.playback.ClientCodecCapabilities
@@ -35,6 +36,11 @@ data class PlaybackMeta(
     val contentId: String? = null,
     /** A title page's trailer rather than the title itself (kept off the Discord status). */
     val trailer: Boolean = false,
+    val episodeLabels: String? = null,
+    /** The catalog type (movie, episode…), so a watched movie can leave the watchlist. */
+    val itemType: String? = null,
+    /** Every recap, intro and credits range in the file, for the seek bar (a kind can occur more than once). */
+    val markers: List<TimeRange> = emptyList(),
 ) {
     companion object {
         fun of(item: WatchDetail) = PlaybackMeta(
@@ -43,7 +49,7 @@ data class PlaybackMeta(
             line = if (item.seriesTitle != null) {
                 listOfNotNull(
                     item.seriesTitle,
-                    listOfNotNull(item.seasonNumber?.let { "S$it" }, item.episodeNumber?.let { "E$it" }).joinToString(" ").ifBlank { null },
+                    episodeLabel(item.seasonNumber, item.episodeNumber, item.episodeLabels, item.airDate),
                 ).joinToString(" · ")
             } else {
                 item.year?.toString()
@@ -54,6 +60,8 @@ data class PlaybackMeta(
             seriesTitle = item.seriesTitle,
             seasonNumber = item.seasonNumber,
             episodeNumber = item.episodeNumber,
+            episodeLabels = item.episodeLabels,
+            itemType = item.type,
             recap = item.recap,
             artworkUrl = item.posterUrl ?: item.backdropUrl,
         )
@@ -177,7 +185,8 @@ class PlaybackLauncher(
         // "original" and its aliases go as "auto": the server plays the source whenever it can.
         val wantedQuality = org.siloserver.silo.model.playback.videoQualityPreference(qualityPreference ?: qualityPrefs.preference) ?: org.siloserver.silo.model.playback.PLAYBACK_QUALITY_AUTO
         val request = PlaybackStartRequestV3(
-            clientFeatures = playbackClientFeaturesV3(context),
+            // paused_timeout_v1: a session paused too long ends with its own 410, which the player explains.
+            clientFeatures = playbackClientFeaturesV3(context, pausedTimeout = true),
             fileId = playFileId,
             profileId = profile,
             playbackAttemptId = newAttemptId(),
@@ -250,7 +259,7 @@ class PlaybackLauncher(
             // at zero. Seeking to the source position again would skip twice.
             startSeconds = if (plan.timeline.timelineOffsetSeconds != 0.0) plan.timeline.playerStartSeconds
                 else positionSeconds ?: playStart(item.userData, fromStart),
-            meta = PlaybackMeta.of(item),
+            meta = PlaybackMeta.of(item).copy(markers = seekBarMarkers(chosen)),
             subtitles = subtitles, embeddedSubtitleStream = embeddedStream,
             sourceAudio = chosen.audioTracks.orEmpty(), direct = direct,
             selectedAudioOrdinal = selectedAudio,
@@ -267,6 +276,16 @@ class PlaybackLauncher(
 }
 
 /** The copy to play when none was chosen: see [PlaybackLauncher.launch]. */
+/**
+ * Every recap, intro and credits occurrence in [version] (its `marker_segments`, or its single fields on
+ * older servers), for the seek bar. Silo's other apps mark each occurrence, not just the first.
+ */
+internal fun seekBarMarkers(version: org.siloserver.silo.model.catalog.FileVersion): List<TimeRange> {
+    val timeline = org.siloserver.silo.domain.player.MarkerTimeline.resolve(version.markerSegments, version.intro, version.credits, version.recap, null)
+    return listOf(org.siloserver.silo.domain.player.MarkerKind.Recap, org.siloserver.silo.domain.player.MarkerKind.Intro,
+        org.siloserver.silo.domain.player.MarkerKind.Credits).flatMap(timeline::ranges)
+}
+
 internal fun defaultCopy(versions: List<org.siloserver.silo.model.catalog.FileVersion>, lastFileId: Int?, preferLastPlayed: Boolean) =
     versions.firstOrNull { preferLastPlayed && it.fileId == lastFileId }
         ?: versions.maxByOrNull { it.toOption().rank }

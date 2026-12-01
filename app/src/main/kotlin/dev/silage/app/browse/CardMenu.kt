@@ -41,8 +41,9 @@ class CardMenu(
     suspend fun quickFavorite(id: String, on: Boolean): Boolean =
         runCatching { actions.setFavorite(id, on) }.getOrDefault(false).also { if (!it) notify("Couldn't save that change. Try again.") }
 
-    suspend fun quickWatched(id: String, on: Boolean): Boolean =
-        runCatching { actions.setWatched(id, on) }.getOrDefault(false).also { if (!it) notify("Couldn't save that change. Try again.") }
+    suspend fun quickWatched(id: String, on: Boolean, kind: String? = null): Boolean =
+        runCatching { if (on) actions.markWatched(id, kind) else actions.setWatched(id, false) }.getOrDefault(false)
+            .also { if (!it) notify("Couldn't save that change. Try again.") }
 
     fun items(card: CardModel): List<ContextMenuItem> = cardMenuEntries(card, onWatchlistPage, canDismiss = dismiss != null,
         canRemoveFromHistory = historyRemove != null).map { entry ->
@@ -76,7 +77,7 @@ class CardMenu(
                     notify(message)
                     if (accepted) changed()
                 }
-                CardMenuEntry.MarkWatched -> act("Marked as watched") { actions.setWatched(card.id, true) }
+                CardMenuEntry.MarkWatched -> act("Marked as watched") { actions.markWatched(card.id, card.kind) }
                 CardMenuEntry.MarkUnwatched -> act("Marked as unwatched") { actions.setWatched(card.id, false) }
             }
         }

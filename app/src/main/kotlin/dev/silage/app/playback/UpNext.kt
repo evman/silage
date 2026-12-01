@@ -1,5 +1,7 @@
 package dev.silage.app.playback
 
+import dev.silage.app.browse.airDateEpisodeLabel
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
@@ -44,9 +46,10 @@ suspend fun findNextEpisode(
     val series = meta.seriesId ?: return null
     val season = meta.seasonNumber ?: return null
     val episode = meta.episodeNumber ?: return null
-    nextEpisodeAfter(episodes(series, season).orEmpty(), season, episode)?.let { return it }
+    fun EpisodeListItem.withLabels() = if (episodeLabels == null && meta.episodeLabels != null) copy(episodeLabels = meta.episodeLabels) else this
+    nextEpisodeAfter(episodes(series, season).orEmpty(), season, episode)?.let { return it.withLabels() }
     if (season == 0) return null
-    return nextEpisodeAfter(episodes(series, season + 1).orEmpty(), season, episode)
+    return nextEpisodeAfter(episodes(series, season + 1).orEmpty(), season, episode)?.withLabels()
 }
 
 /**
@@ -63,7 +66,7 @@ fun UpNextScreen(
 ) = UpNextLayout(
     countdownKey = next.contentId,
     kicker = seriesTitle,
-    title = "S${next.seasonNumber} · E${next.episodeNumber}  ${next.title?.takeIf { it.isNotBlank() } ?: "Episode ${next.episodeNumber}"}",
+    title = upNextEpisodeTitle(next.seasonNumber, next.episodeNumber, next.episodeLabels, next.airDate, next.title),
     overview = next.overview,
     stillUrl = next.stillUrl,
     stillThumbhash = next.stillThumbhash,
@@ -89,7 +92,7 @@ fun ShuffleUpNextScreen(
     countdownKey = pick.contentId,
     heading = "SHUFFLE · UP NEXT",
     kicker = listOfNotNull(scopeLabel, pick.seriesTitle?.takeIf { pick.isEpisode }).distinct().joinToString(" · ").ifBlank { null },
-    title = if (pick.isEpisode) "S${pick.seasonNumber} · E${pick.episodeNumber}  ${pick.title}" else pick.title,
+    title = if (pick.isEpisode) upNextEpisodeTitle(pick.seasonNumber, pick.episodeNumber, pick.episodeLabels, pick.airDate, pick.title) else pick.title,
     // The overview of an unwatched episode would spoil it.
     overview = pick.overview?.takeIf { !pick.isUnwatched },
     stillUrl = pick.stillUrl,
@@ -99,6 +102,12 @@ fun ShuffleUpNextScreen(
     secondary = listOf("Pick another" to onPickAnother, "Stop shuffling" to onStop),
     onBack = onStop,
 )
+
+private fun upNextEpisodeTitle(season: Int, episode: Int, labels: String?, airDate: String?, episodeTitle: String?): String {
+    val date = airDateEpisodeLabel(labels, airDate)
+    val title = episodeTitle?.takeIf { it.isNotBlank() }
+    return if (date != null) listOfNotNull(date, title).joinToString("  ") else "S$season · E$episode  ${title ?: "Episode $episode"}"
+}
 
 @Composable
 private fun UpNextLayout(

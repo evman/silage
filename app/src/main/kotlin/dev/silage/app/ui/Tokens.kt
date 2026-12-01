@@ -35,9 +35,9 @@ fun MutableInteractionSource.isActive(): Boolean {
     return focused || hovered
 }
 
-/** The focused-card look: scale to 1.06 and a 3 dp white ring. */
+/** The focused-card look: a gentle lift (scale 1.04) and a thin, slightly soft white ring. */
 @Composable
 fun Modifier.focusCard(active: Boolean, shape: Shape): Modifier {
-    val scale by animateFloatAsState(if (active) 1.06f else 1f, tween(150))
-    return this.scale(scale).then(if (active) Modifier.border(3.dp, Color.White, shape) else Modifier)
+    val scale by animateFloatAsState(if (active) 1.04f else 1f, tween(150))
+    return this.scale(scale).then(if (active) Modifier.border(2.dp, Color.White.copy(alpha = 0.9f), shape) else Modifier)
 }

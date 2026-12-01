@@ -88,4 +88,7 @@ data class DownloadSidecar(
     /** Wall-clock millis when the sidecar was last written. Diagnostic only;
      *  helps debug stale-file scenarios via `ls -la`. */
     val updatedAtMs: Long,
+    /** Beginning of the downloaded file's final credits, when supplied in its manifest. */
+    val creditsStartSeconds: Double? = null,
+    val offlineTimingLoaded: Boolean = false,
 )

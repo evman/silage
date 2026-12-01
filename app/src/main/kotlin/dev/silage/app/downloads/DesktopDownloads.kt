@@ -27,6 +27,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -42,6 +43,12 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerialName
+import org.siloserver.silo.domain.player.MarkerTimeline
+import org.siloserver.silo.domain.player.MarkerKind
+import org.siloserver.silo.model.catalog.MarkerSegment
+import org.siloserver.silo.model.catalog.TimeRange
 import org.siloserver.silo.model.download.DownloadQuality
 import org.siloserver.silo.model.download.DownloadRecord
 import org.siloserver.silo.model.download.DownloadRequest
@@ -113,6 +120,23 @@ internal fun resumeFrom(onDisk: Long, total: Long): Long = if (total > 0 && onDi
 /** One position to send to the server, watched at [at] with no connection. */
 internal data class PositionSync(val contentId: String, val seconds: Double, val durationSeconds: Double?, val at: String)
 
+@Serializable
+internal data class OfflineVideoTiming(
+    val revision: Int? = null,
+    @SerialName("duration_seconds") val durationSeconds: Double? = null,
+    @SerialName("marker_segments") val segments: List<MarkerSegment> = emptyList(),
+    val credits: TimeRange? = null,
+) {
+    fun finalCreditsStart(): Double? = MarkerTimeline.resolve(segments.ifEmpty { null }, null, credits, null, null)
+        .ranges(MarkerKind.Credits).lastOrNull()?.start?.takeIf { it > 0 && (durationSeconds == null || it < durationSeconds) }
+}
+
+private data class DownloadExtras(
+    val tracks: org.siloserver.silo.model.download.OfflineTrackInfo?,
+    val poster: String?,
+    val timing: OfflineVideoTiming?,
+)
+
 /** "61.5 2026-10-31T12:00:00Z" as written beside the download; null when damaged. */
 internal fun unsyncedPosition(text: String): Pair<Double, String>? {
     val parts = text.trim().split(' ')
@@ -158,9 +182,12 @@ class DesktopDownloads(
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val _rows = MutableStateFlow<List<LocalDownload>>(emptyList())
     val rows: StateFlow<List<LocalDownload>> = _rows
+    private val _syncedProgress = MutableStateFlow(0L)
+    val syncedProgress = _syncedProgress.asStateFlow()
 
     private val wake = Channel<Unit>(Channel.CONFLATED)
     private val lock = Mutex()
+    private val positionWrites = Any()
     private var worker: Job? = null
     private var owner: DurableLoginAuthority? = null
     private var active: Pair<String, Job>? = null
@@ -381,12 +408,16 @@ class DesktopDownloads(
         }
         val name = "media.${extension ?: "mkv"}"
         Files.move(part, row.directory.resolve(name), StandardCopyOption.REPLACE_EXISTING)
-        val extras = runCatching { saveExtras(record.id, row.directory, owned) }.getOrNull()
+        val extras = runCatching { saveExtras(record, row.directory, owned) }.getOrNull()
         val at = java.time.Instant.now().toString()
         val completed = record.copy(status = DownloadStatus.Completed.wire, completedAt = at, statusEventAt = at, bytesSent = runCatching { Files.size(row.directory.resolve(name)) }.getOrDefault(record.fileSize))
         val latest = _rows.value.firstOrNull { it.id == row.id } ?: row
         val next = latest.copy(
-            sidecar = latest.sidecar.copy(record = completed, localUri = name, fileName = name, offlineTracks = extras?.first, offlinePosterPath = extras?.second, updatedAtMs = System.currentTimeMillis()),
+            sidecar = latest.sidecar.copy(record = completed, localUri = name, fileName = name,
+                offlineTracks = extras?.tracks, offlinePosterPath = extras?.poster,
+                durationSeconds = extras?.timing?.durationSeconds?.takeIf { it.isFinite() && it > 0 } ?: latest.sidecar.durationSeconds,
+                creditsStartSeconds = extras?.timing?.finalCreditsStart(), offlineTimingLoaded = extras?.timing != null,
+                updatedAtMs = System.currentTimeMillis()),
             bytes = completed.bytesSent, problem = null,
         )
         save(next)
@@ -396,9 +427,9 @@ class DesktopDownloads(
     }
 
     /** The manifest's subtitles and poster, so they're here with no server. Missing ones just aren't offered. */
-    private suspend fun saveExtras(id: String, directory: Path, owned: org.siloserver.silo.network.AuthScopeSnapshot): Pair<org.siloserver.silo.model.download.OfflineTrackInfo?, String?> {
-        val response = client.get("/api/v2/downloads/${id.encodeURLPathPart()}/manifest") { managedDownloadAuth(owned) }
-        if (!response.status.isSuccess()) return null to null
+    private suspend fun saveExtras(record: DownloadRecord, directory: Path, owned: org.siloserver.silo.network.AuthScopeSnapshot): DownloadExtras? {
+        val response = client.get("/api/v2/downloads/${record.id.encodeURLPathPart()}/manifest") { managedDownloadAuth(owned) }
+        if (!response.status.isSuccess()) return null
         val body = response.bodyAsText()
         val tracks = decodeOfflineManifestTracks(body)
         val subtitles = tracks?.subtitles.orEmpty().mapIndexedNotNull { i, s ->
@@ -419,7 +450,34 @@ class DesktopDownloads(
                 directory.resolve("poster.img").also { Files.write(it, r.bodyAsBytes()) }.toString()
             }.getOrNull()
         }
-        return tracks?.toOfflineTrackInfo(subtitles) to poster
+        val timing = runCatching { json.decodeFromString<OfflineVideoTiming>(body) }.getOrNull()
+            ?.takeIf { it.revision == null || it.revision == record.revision }
+        return DownloadExtras(tracks?.toOfflineTrackInfo(subtitles), poster, timing)
+    }
+
+    /** Older downloads lack timing data. Backfill it while the local file is already playing. */
+    internal suspend fun refreshOfflineTiming(row: LocalDownload): OfflineVideoTiming? {
+        val authority = authorities.snapshotDurableLoginAuthority() ?: return null
+        if (row.directory.parent != folderOf(authority)) return null
+        val timing = withTimeoutOrNull(8_000) {
+            try {
+                val response = client.get("/api/v2/downloads/${row.id.encodeURLPathPart()}/manifest") { managedDownloadAuth(authority.scope) }
+                if (response.status.isSuccess()) json.decodeFromString<OfflineVideoTiming>(response.bodyAsText()) else null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+        } ?: return null
+        if (timing.revision != null && timing.revision != row.sidecar.record.revision) return null
+        val current = authorities.snapshotDurableLoginAuthority() ?: return null
+        if (current.loginId != authority.loginId || !current.scope.isSameIdentityAs(authority.scope)) return null
+        val latest = _rows.value.firstOrNull { it.id == row.id && it.directory == row.directory && it.sidecar.record.revision == row.sidecar.record.revision }
+            ?: return null
+        val updated = latest.sidecar.copy(creditsStartSeconds = timing.finalCreditsStart(), offlineTimingLoaded = true,
+            durationSeconds = timing.durationSeconds?.takeIf { it.isFinite() && it > 0 } ?: latest.sidecar.durationSeconds)
+        runCatching { save(latest.copy(sidecar = updated)); publish(latest.id) { it.copy(sidecar = updated) } }
+        return timing
     }
 
     /** Where this video was left, read back when it's played again. */
@@ -427,49 +485,70 @@ class DesktopDownloads(
         runCatching { Files.readString(row.directory.resolve(PositionFile)).trim().toDouble() }.getOrNull()
     }
 
-    fun savePosition(id: String, seconds: Double?) {
-        val row = _rows.value.firstOrNull { it.id == id } ?: return
+    fun savePosition(id: String, seconds: Double?, duration: Double? = null): Unit = synchronized(positionWrites) {
+        val row = _rows.value.firstOrNull { it.id == id } ?: return@synchronized
         runCatching {
             val file = row.directory.resolve(PositionFile)
             if (seconds == null) Files.deleteIfExists(file) else {
                 Files.writeString(file, seconds.toString())
-                noteUnsynced(row, seconds)
+                noteUnsynced(row, seconds, duration)
             }
         }
     }
 
-    /** It played to the end: nothing to resume here, and the server hears it was seen to [lastPosition]. */
-    fun finishedAt(id: String, lastPosition: Double?) {
-        savePosition(id, null)
-        val row = _rows.value.firstOrNull { it.id == id } ?: return
-        lastPosition?.let { position -> runCatching { noteUnsynced(row, maxOf(position, row.sidecar.durationSeconds ?: 0.0)) } }
+    /** Clears local resume and queues completion through the server's duration-based progress API. */
+    fun finishedAt(id: String, lastPosition: Double?, duration: Double? = null): Unit = synchronized(positionWrites) {
+        val row = _rows.value.firstOrNull { it.id == id } ?: return@synchronized
+        val runtime = duration ?: row.sidecar.durationSeconds
+        val completedAt = runtime ?: lastPosition
+        runCatching {
+            if (completedAt != null) noteUnsynced(row, completedAt, runtime, completed = true)
+            Files.deleteIfExists(row.directory.resolve(PositionFile))
+        }
     }
 
     /** Asks the worker to tell the server now, if it can be reached (after a video closes). */
     fun syncPositionsSoon() { wake.trySend(Unit) }
 
-    private fun noteUnsynced(row: LocalDownload, seconds: Double) {
-        Files.writeString(row.directory.resolve(UnsyncedFile), "$seconds ${java.time.Instant.now()}")
+    private fun noteUnsynced(row: LocalDownload, seconds: Double, duration: Double? = null, completed: Boolean = false) {
+        val file = row.directory.resolve(UnsyncedFile)
+        if (!completed && runCatching { Files.readString(file).trim().endsWith(" completed") }.getOrDefault(false)) return
+        val sample = "$seconds ${java.time.Instant.now()}"
+        Files.writeString(file, when {
+            completed -> "$sample ${duration ?: 0.0} completed"
+            duration != null -> "$sample $duration"
+            else -> sample
+        })
     }
 
     /** Sends what was watched with no connection; each stays on disk until the server has it. */
     private suspend fun syncPositions(authority: DurableLoginAuthority) {
-        val pending = _rows.value.mapNotNull { row ->
-            val file = row.directory.resolve(UnsyncedFile)
-            val text = runCatching { Files.readString(file) }.getOrNull() ?: return@mapNotNull null
-            unsyncedPosition(text)?.let { Triple(file, text, row to it) }
-        }.take(SyncBatch)
+        val pending = synchronized(positionWrites) {
+            _rows.value.asSequence().filter { it.directory.parent == folderOf(authority) }.mapNotNull { row ->
+                val file = row.directory.resolve(UnsyncedFile)
+                val text = runCatching { Files.readString(file) }.getOrNull() ?: return@mapNotNull null
+                unsyncedPosition(text)?.let { Triple(file, text, row to it) }
+            }.take(SyncBatch).toList()
+        }
         if (pending.isEmpty()) return
         val response = client.post("/api/v2/sync/progress") {
             managedDownloadAuth(authority.scope)
             contentType(ContentType.Application.Json)
-            setBody(positionSyncBody(pending.map { (_, _, entry) -> PositionSync(entry.first.sidecar.record.contentId, entry.second.first, entry.first.sidecar.durationSeconds, entry.second.second) }))
+            setBody(positionSyncBody(pending.map { (_, text, entry) ->
+                val parts = text.trim().split(' ')
+                val duration = parts.getOrNull(2)?.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 } ?: entry.first.sidecar.durationSeconds
+                val position = if (parts.getOrNull(3) == "completed") duration ?: entry.second.first else entry.second.first
+                PositionSync(entry.first.sidecar.record.contentId, position, duration, entry.second.second)
+            }))
         }
         if (!response.status.isSuccess()) return
         val accepted = syncedIndexes(response.bodyAsText())
-        pending.forEachIndexed { i, (file, text, _) ->
-            // Unless it was watched further while this was on its way.
-            if (i in accepted && runCatching { Files.readString(file) }.getOrNull() == text) runCatching { Files.deleteIfExists(file) }
+        if (accepted.isNotEmpty()) _syncedProgress.update { it + 1 }
+        synchronized(positionWrites) {
+            pending.forEachIndexed { i, (file, text, _) ->
+                // Unless it was watched further while this was on its way.
+                if (i in accepted && runCatching { Files.readString(file) }.getOrNull() == text) runCatching { Files.deleteIfExists(file) }
+            }
         }
     }
 

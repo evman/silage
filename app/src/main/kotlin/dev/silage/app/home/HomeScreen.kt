@@ -52,10 +52,25 @@ import org.siloserver.silo.viewmodel.HomeViewModel
 @Composable
 fun HomeScreen(koin: Koin, onOpen: (CardModel) -> Unit, onPlay: (CardModel) -> Unit,
     /** Opens a row's full page ("Explore all"). */
-    onExploreAll: (sectionId: String, title: String) -> Unit = { _, _ -> }) {
+    onExploreAll: (sectionId: String, title: String) -> Unit = { _, _ -> },
+    /** Opens a card from a row of collections. */
+    onCollection: (org.siloserver.silo.model.section.SectionCollectionCard) -> Unit = {}) {
     // Owned by this visit's back-stack entry (cleared when it's popped); it loads on creation.
     val vm = rememberEntryViewModel { koin.get<HomeViewModel>() }
     val state by vm.uiState.collectAsState()
+    val playback = remember { koin.get<org.siloserver.silo.repository.PlaybackRepository>() }
+    val downloads = remember { koin.get<dev.silage.app.downloads.DesktopDownloads>() }
+    val finalized by playback.finalizedProgress.collectAsState()
+    val synced by downloads.syncedProgress.collectAsState()
+    var lastFinalized by rememberSaveable { mutableLongStateOf(finalized) }
+    var lastSynced by rememberSaveable { mutableLongStateOf(synced) }
+    LaunchedEffect(finalized, synced) {
+        if (finalized != lastFinalized || synced != lastSynced) {
+            lastFinalized = finalized
+            lastSynced = synced
+            vm.refreshFromRealtime()
+        }
+    }
     // Home's right-click menu can also remove a card from Continue Watching / Next Up.
     val base = dev.silage.app.browse.LocalCardMenu.current
     val sections = remember { koin.get<org.siloserver.silo.repository.SectionRepository>() }
@@ -86,7 +101,7 @@ fun HomeScreen(koin: Koin, onOpen: (CardModel) -> Unit, onPlay: (CardModel) -> U
     androidx.compose.runtime.CompositionLocalProvider(dev.silage.app.browse.LocalCardMenu provides menu) {
         val shown = remember(state.sections, removed) { withoutRemovedShows(state.sections, removed) }
         SectionRowsScreen(shown, state.isLoading, state.error?.text(), onRetry = { vm.refresh() }, emptyText = "Nothing on Home yet", onOpen = onOpen, onPlay = onPlay,
-            onExploreAll = { onExploreAll(it.id, it.title) })
+            onExploreAll = { onExploreAll(it.id, it.title) }, onCollection = onCollection)
     }
 }
 
@@ -135,9 +150,12 @@ fun SectionRowsScreen(
     header: (@Composable () -> Unit)? = null,
     /** With this, rows show at most 20 cards and end with an "Explore all" card that opens the full row. */
     onExploreAll: ((org.siloserver.silo.model.section.ResolvedSection) -> Unit)? = null,
+    /** Opens a card from a row of collections (servers can put these on Home). */
+    onCollection: (org.siloserver.silo.model.section.SectionCollectionCard) -> Unit = {},
 ) {
     val rows = remember(sections, onExploreAll != null) {
-        sections.filter { it.items.isNotEmpty() }.map { section ->
+        sections.filter { it.hasCards }.map { section ->
+            if (section.isCollectionRow) return@map Triple(section, false, section.collections.map { it.toCard() })
             val progress = isProgressRow(section.sectionType)
             val shown = if (onExploreAll != null) section.cappedForRow() else section
             val cards = shown.items.map { it.toCard(landscape = progress).copy(homeRow = section.sectionType) }
@@ -177,7 +195,14 @@ fun SectionRowsScreen(
                 items(rows, key = { it.first.id }) { (section, progress, cards) ->
                     CardRow(
                         section.title, cards,
-                        onOpen = { if (it.id == exploreAllId(section)) onExploreAll?.invoke(section) else if (progress) onPlay(it) else onOpen(it) },
+                        onOpen = {
+                            when {
+                                section.isCollectionRow -> section.collections.firstOrNull { c -> collectionCardId(c) == it.id }?.let(onCollection)
+                                it.id == exploreAllId(section) -> onExploreAll?.invoke(section)
+                                progress -> onPlay(it)
+                                else -> onOpen(it)
+                            }
+                        },
                         onFocus = { focused.value = it; lastFocused = "${section.id}/${it.id}" },
                         firstCardFocus = if (section.id == (restoreRow ?: rows.first().first.id)) firstCard else null,
                         focusCardId = if (section.id == restoreRow) restoreCard else null,
@@ -281,6 +306,17 @@ fun ErrorState(message: String, onRetry: () -> Unit) {
 }
 
 private fun exploreAllId(section: org.siloserver.silo.model.section.ResolvedSection) = "explore-all:${section.id}"
+
+internal fun collectionCardId(card: org.siloserver.silo.model.section.SectionCollectionCard) = "collection:${card.rowKey}"
+
+/** A collection in a row of collections, as a poster card (its backdrop feeds the banner when it has one). */
+internal fun org.siloserver.silo.model.section.SectionCollectionCard.toCard() = CardModel(
+    id = collectionCardId(this), title = title, caption = if (itemCount == 1) "1 title" else "$itemCount titles",
+    imageUrl = posterUrl?.takeIf { it.isNotBlank() }, thumbhash = posterThumbhash?.takeIf { it.isNotBlank() },
+    landscape = false, progress = null, watched = false,
+    backdropUrl = backdropUrl?.takeIf { it.isNotBlank() }, backdropThumbhash = backdropThumbhash?.takeIf { it.isNotBlank() },
+    logoUrl = null, overview = null, metaLine = if (isUserCollection) "Your collection" else "Collection", openTarget = collectionCardId(this),
+)
 
 /** The card that ends a row and opens its full page, shaped like the row's other cards. */
 internal fun exploreAllCard(section: org.siloserver.silo.model.section.ResolvedSection, landscape: Boolean) = CardModel(

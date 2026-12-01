@@ -33,4 +33,15 @@ class ShuffleUpNextTest {
         setContent { ShuffleUpNextScreen(pick(unwatched = false), null, autoplay = false, onPlay = {}, onPickAnother = {}, onStop = {}) }
         onNodeWithText("Walt hunts a fly.").assertExists()
     }
+
+    @Test fun sportsPickShowsItsAirDate() = runComposeUiTest {
+        val date = "2026-11-26"
+        val label = checkNotNull(dev.silage.app.browse.airDateEpisodeLabel("air_date", date))
+        setContent {
+            ShuffleUpNextScreen(pick(unwatched = false).copy(episodeLabels = "air_date", airDate = date), null,
+                autoplay = false, onPlay = {}, onPickAnother = {}, onStop = {})
+        }
+        onNodeWithText("$label  The Fly").assertExists()
+        onNodeWithText("S3 · E10  The Fly").assertDoesNotExist()
+    }
 }
