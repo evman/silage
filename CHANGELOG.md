@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.8.0 — 2026-12-01
+
+- Tidy Home: moving to a row scrolls the whole row into view below the banner, and
+  rows fade under it instead of being cut off. Titles show under the poster you're
+  on (Settings → Posters → Titles under posters brings back every poster's), wide
+  Continue Watching cards keep theirs and get a thicker progress bar, rows have a
+  See all link beside their title and end with a slim See all tile, and the
+  selected poster's highlight is softer.
+- Fold the sidebar: more than three libraries sit under one Libraries entry, and
+  Watchlist, Favorites, History, Collections and Downloads under My stuff.
+- Show the collections a movie or series is in, and its studios and networks, on
+  its page under "Also in"; a studio or network opens every title from it.
+- Show rows of collections on Home, where the server puts them.
+- Take a movie off your watchlist once you've watched it or marked it watched;
+  shows stay for their next episodes. Settings → Playback → Watched movies turns
+  it off.
+- Label episodes by their air date where the server does (sports and daily shows).
+- Time the Skip Intro, Skip Recap, Skip Credits and Next Episode buttons as Silo's
+  other apps do: up for 10 seconds, then back only with the player controls. Back
+  hides the button, and a pause holds its timer.
+- Mark every intro, recap and credits section on the seek bar, above the played part.
+- Say why playback stopped when the server ends it: paused for too long, or an
+  administrator's stop, instead of carrying on.
+- Send where you stopped as playback ends, so Home and other devices are up to date
+  straight away, and count stopping a download in its end credits as watched.
+- Compare Dolby Vision with its base layer while watching: press D (experimental
+  Dolby Vision only).
+- On Linux, turn off hardware video decoding in Settings → Video if video shows
+  green or distorted colors.
+- Bring the code shared with Silo's Android app up to date for these.
+
 ## 0.7.0 — 2026-11-11
 
 - Call Watch Together "Watch Party", as Silo does.

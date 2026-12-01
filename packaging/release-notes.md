@@ -1,18 +1,20 @@
 ## Silage @VERSION@ — Linux and Windows
 
-A faster start, Discord status, movie box sets and theme music. If you have 0.5.0
-or later, Silage offers it as **Update ready** in the sidebar above Settings.
+A tidier Home, collections everywhere, and watched movies that leave your
+watchlist by themselves. If you have 0.5.0 or later, Silage offers it as
+**Update ready** in the sidebar above Settings.
 
 ### What's new
 
-- **Opens faster.** Home appears straight away from your last visit and refreshes behind, and with one profile and no PIN, Silage picks it while the intro plays.
-- **Discord status.** Show what you're watching on your Discord profile, with a progress bar, while the Discord app is open on the same computer. Off until you turn it on in Settings → Playback; trailers never show. **Cover art on Discord** adds the poster when your server's pictures can be reached from the internet over HTTPS (Discord then sees your server's address).
-- **Movie box sets.** Search for a franchise to find its set first, then see its films in release order with a button that plays the next one you haven't watched.
-- **Theme music.** A title's theme plays softly on its page, once or on a loop. Off until you turn it on in Settings → Interface.
-- **Whole rows.** Long Home and library rows end with Explore all, Requests' Discover rows with See all, and failed requests are listed so you can remove them, where your server allows it.
-- **Watch Party.** Watch Together is now called Watch Party, as in Silo.
-- **Posters in the media controls.** The Windows media overlay and the Linux media controls show the title's poster.
-- **Smaller things.** Calendar badges worded as in the other Silo apps (Premiere, New season, Finale, Digital and Physical releases), Down or Enter in search goes straight to the results, and every poster shows its title and details.
+- **A tidier Home.** Moving to a row brings the whole row into view below the banner, and rows fade under it instead of being cut off. Titles show under the poster you're on (Settings → Posters brings back every poster's), Continue Watching gets a thicker progress bar, and rows have a See all link beside their title.
+- **A shorter sidebar.** More than three libraries fold under one **Libraries** entry, and Watchlist, Favorites, History, Collections and Downloads under **My stuff**.
+- **Collections.** A title's page shows the collections it's in, and its studios and networks, under "Also in"; a studio or network opens every title from it. Home shows rows of collections where your server puts them.
+- **Watched movies leave your watchlist.** Watch a movie to the credits or mark it watched and it comes off your watchlist; shows stay for their next episodes. Turn it off in Settings → Playback → Watched movies.
+- **Skip buttons like Silo's.** Skip Intro, Skip Recap, Skip Credits and Next Episode stay up for 10 seconds, then come back with the player controls. Back hides them, and every intro, recap and credits section is marked on the seek bar.
+- **Air dates for daily shows.** Episodes the server labels by date (sports and daily shows) show their air date instead of a season and episode number.
+- **Up to date straight away.** Where you stopped is sent as playback ends, so Home and your other devices show it at once. Stopping a download in its end credits counts as watched.
+- **Told why playback stopped.** When the server ends playback that was paused too long, or an administrator stops it, Silage says so instead of carrying on.
+- **Smaller things.** Press D to compare experimental Dolby Vision with its base layer, and on Linux, turn off hardware video decoding in Settings → Video if video shows green or distorted colors.
 
 **Upgrading from 0.4.x.** Windows: install `Silage-Setup.exe` once and sign in again; the old portable folder can then be deleted. Linux: run the one-command installer below once; updates then arrive with normal system updates.
 
