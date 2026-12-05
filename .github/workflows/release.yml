@@ -418,6 +418,23 @@ jobs:
           if (Test-Path $app) { Get-ChildItem $app -Recurse | Select-Object -ExpandProperty FullName; throw "App folder left behind: $app" }
           foreach ($lnk in $shortcuts) { if (Test-Path $lnk) { throw "Shortcut left behind: $lnk" } }
           if (Test-Path $uninstallKey) { throw 'Uninstall entry left behind' }
+      - uses: actions/checkout@v7
+      # Windows PowerShell 5.1, which is what most people paste the README one-liner into.
+      - name: Install with the README one-liner (install.ps1)
+        shell: powershell
+        env:
+          SILAGE_NO_LAUNCH: '1'
+        run: |
+          $env:SILAGE_REPO_BASE = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:GITHUB_REF_NAME"
+          Get-Content -Raw install.ps1 | Invoke-Expression
+          $version = $env:GITHUB_REF_NAME -replace '^v', ''
+          $exe = Join-Path $env:LOCALAPPDATA 'Programs\Silage\silage.exe'
+          if (-not (Test-Path $exe)) { throw "Not installed: $exe" }
+          $out = Join-Path $env:RUNNER_TEMP 'ps1-version.txt'
+          $probe = Start-Process $exe -ArgumentList '--version' -Wait -PassThru -RedirectStandardOutput $out
+          if ($probe.ExitCode -ne 0) { throw 'Installed version probe failed' }
+          $reported = (Get-Content $out -Raw).Trim()
+          if ($reported -ne "Silage $version") { throw "Unexpected installed version: $reported" }
           if ((Get-Content (Join-Path $settings 'marker.txt') -ErrorAction SilentlyContinue) -ne 'keep me') {
             throw 'A silent uninstall deleted the settings'
           }

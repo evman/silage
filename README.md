@@ -38,6 +38,14 @@
 
 [Download **Silage-Setup.exe**](https://github.com/evman/silage/releases/latest/download/Silage-Setup.exe) and run it. Silage installs in seconds without administrator access and adds itself to the Start menu and desktop. Windows 10 and 11 (x64).
 
+Or install it from PowerShell with one command:
+
+```powershell
+irm https://raw.githubusercontent.com/evman/silage/main/install.ps1 | iex
+```
+
+Either way, Silage keeps itself up to date.
+
 ### Linux
 
 One command adds the Silage repository for your distro and installs it:

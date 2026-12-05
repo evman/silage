@@ -36,3 +36,21 @@ jobs:
         run: |
           silage --version
           silage --check
+
+  install-windows:
+    runs-on: windows-2022
+    steps:
+      - name: One-line install from the README (Windows PowerShell)
+        shell: powershell
+        env:
+          SILAGE_NO_LAUNCH: '1'
+        run: irm https://raw.githubusercontent.com/evman/silage/main/install.ps1 | iex
+      - name: Run it
+        shell: pwsh
+        run: |
+          $exe = Join-Path $env:LOCALAPPDATA 'Programs\Silage\silage.exe'
+          $p = Start-Process $exe -ArgumentList '--version' -Wait -PassThru -RedirectStandardOutput version.txt
+          Get-Content version.txt
+          if ($p.ExitCode -ne 0) { throw 'version failed' }
+          $c = Start-Process $exe -ArgumentList '--check' -Wait -PassThru
+          if ($c.ExitCode -ne 0) { throw 'playback check failed' }
